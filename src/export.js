@@ -166,6 +166,13 @@ export class Exporter {
     this.stats.renderMs += performance.now() - tr;
   }
 
+  /** Give up (the lesson failed): free the hidden scene copies and the encoder. */
+  async abort() {
+    try { await this.ready; } catch {}
+    try { this.venc && this.venc.state !== "closed" && this.venc.close(); } catch {}
+    this.host && this.host.remove();
+  }
+
   /** Encode the soundtrack and close the file. */
   async finish() {
     await this.ready;

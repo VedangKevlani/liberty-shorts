@@ -7,7 +7,7 @@ import { Voice, VOICES } from "./voice.js";
 import { Player } from "./player.js";
 import { PlayerUI } from "./ui.js";
 import { makeLesson, EST } from "./lesson.js";
-import { exportMP4 } from "./export.js";
+import { exportMP4, Exporter } from "./export.js";
 import { loadWords } from "./words.js";
 import { WaitingRoom } from "./wait.js";
 import { checkText } from "./safety.js";
@@ -27,7 +27,7 @@ const IDEAS = ["Why volcanoes erupt", "How rainbows form", "What fractions are",
   "Why we have day and night", "What makes thunder"];
 const logLines = [];
 const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"); console.log("[lesson]", m); };
-window.__app = { log: logLines, exportMP4 };   // exportMP4: for the export test (tests/flip_check.py)
+window.__app = { log: logLines, exportMP4, Exporter };   // for the export tests (tests/flip_check.py, tests/export_bench.py)
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
 let store, shelves, publish, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
@@ -265,6 +265,20 @@ async function make(topic) {
     }
   };
   updateETA();
+  // The MP4 is made while the voice records: each scene goes to the exporter as soon as it is voiced. If that fails,
+  // the whole video is exported at the end instead, the old way, so a lesson never loses its video.
+  const showDl = (f, early) => {
+    $("dlBar").style.width = `${Math.round(f * 100)}%`;
+    $("dlState").textContent = `${early ? "Making the video file while the voice records…" : "Making the video file…"} ${Math.round(f * 100)}%`;
+  };
+  let exporter = null, exportChain = Promise.resolve(), exportBroken = null, voicedSeconds = 0;
+  const expectedSeconds = () => voicedSeconds + Math.max(0, st.sentences - st.voicedSent) * (audioPerSentence() + 0.4);
+  const exportScene = (scene) => {
+    voicedSeconds += scene.duration;
+    exporter ||= new Exporter({ onProgress: (f) => showDl(f, true) });
+    exportChain = exportChain.then(() => (exportBroken ? null : exporter.add(scene, expectedSeconds())))
+      .catch((e) => { exportBroken = e; log("early export stopped, will export at the end: " + errText(e)); });
+  };
   let lastStep = null;
   planner.onWork = (step) => {
     wait.alive(step);
@@ -286,16 +300,20 @@ async function make(topic) {
         onPlan: (plan) => { $("lessonTitle").textContent = plan.title; },
         onChapter: (k, state, extra) => ui.chapterState(k, state, extra),
         onSentence: (s) => { wait.alive("voice"); st.voicedSent++; st.sentMs += s.ms; st.sentAudio += s.audio_s; updateETA(); },
-        onScene: (scene, done) => { done(player.add(scene)); startWhenSafe(scene.k === 6); },
+        onScene: (scene, done) => { done(player.add(scene)); startWhenSafe(scene.k === 6); exportScene(scene); },
       },
     });
     window.__app.lesson = lesson;
     log(`lesson planned and voiced in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-    $("dlState").textContent = "Making the video file…";
-    const v = await exportMP4(lesson, { onProgress: (f) => {
-      $("dlBar").style.width = `${Math.round(f * 100)}%`;
-      $("dlState").textContent = `Making the video file… ${Math.round(f * 100)}%`;
-    } });
+    $("dlState").textContent = "Finishing the video file…";
+    const tv = performance.now();
+    await exportChain;
+    let v = null;
+    if (exporter && !exportBroken) {
+      try { v = await exporter.finish(); } catch (e) { log("early export couldn't finish, exporting again: " + errText(e)); }
+    }
+    if (!v) { exporter && exporter.abort(); v = await exportMP4(lesson, { onProgress: (f) => showDl(f, false) }); }
+    log(`video file finished ${((performance.now() - tv) / 1000).toFixed(1)} s after the voice${v.parts ? `; time per part (ms): ${JSON.stringify(v.parts)}, ${v.drawn} of ${v.frames} frames drawn` : ""}`);
     const slug = (lesson.outline.title || topic).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson";
     lastVideo = { ...v, name: slug };
     window.__app.video = { ms: v.ms, size: v.blob.size, seconds: v.seconds, video: v.video, audio: v.audio, frames: v.frames, drawn: v.drawn, renderMs: v.renderMs };
@@ -306,6 +324,7 @@ async function make(topic) {
     publish.ready(v, lesson);
   } catch (err) {
     console.error(err);
+    if (exporter) exporter.abort();
     log("error: " + (err && err.stack || errText(err)) + (err && err.details ? "\n  unverified: " + err.details.join("\n  ") : ""));
     wait.close(); $("player").hidden = false;
     const gpuLost = /device was lost|already been disposed/i.test(errText(err));
