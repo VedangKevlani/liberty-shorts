@@ -58,6 +58,11 @@
   </div>
 </header>
 
+<!-- a newer version was published while this tab was open (src/main.js checks every few minutes) -->
+<div class="update-note" id="updateNote" role="status" hidden>
+  <p><b>A newer version of Liberty Shorts is ready.</b> <span id="updateWhen">Reload the page to use it.</span></p>
+  <button type="button" class="btn primary small" id="updateGo">Reload</button>
+</div>
 <main class="page" id="main" tabindex="-1">
   <!-- ============================================================ accounts: sign in, ask for an account, help, profile,
        requests, admin (src/account.js draws these) -->

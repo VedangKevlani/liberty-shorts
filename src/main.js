@@ -8,7 +8,7 @@ import { Player } from "./player.js";
 import { PlayerUI } from "./ui.js";
 import { makeLesson, EST } from "./lesson.js";
 import { exportMP4, Exporter } from "./export.js";
-import { asset, STUDIO } from "./paths.js";
+import { asset, STUDIO, BUILD } from "./paths.js";
 import { loadWords } from "./words.js";
 import { WaitingRoom } from "./wait.js";
 import { checkText } from "./safety.js";
@@ -571,3 +571,24 @@ async function boot() {
   route();
 }
 boot();
+
+/* ------------------------------------------------------------------ a newer version published while this tab is open
+   The studio is often left open for hours (the models are slow to load), so it would keep running old code. Every
+   5 minutes, and when the tab comes back into view, the page's own address is read again; if it loads a different
+   build, a note offers Reload. Never automatic: a video being made must not be lost. */
+async function checkVersion() {
+  if (BUILD === "dev") return;
+  try {
+    const html = await (await fetch(`${location.pathname}?check=${Date.now()}`, { cache: "no-store" })).text();
+    const live = (html.match(/app\.js\?v=([a-z0-9]+)/) || [])[1];
+    if (!live || live === BUILD) return;
+    $("updateNote").hidden = false;
+    $("updateWhen").textContent = busy ? "Reload the page when your video is finished (and downloaded or on a shelf)." : "Reload the page to use it.";
+  } catch { /* offline: try again later */ }
+}
+$("updateGo").addEventListener("click", () => {
+  if (busy && !confirm("A video is still being made. Reloading now stops it. Reload anyway?")) return;
+  location.reload();
+});
+setInterval(checkVersion, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
