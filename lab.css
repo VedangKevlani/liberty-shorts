@@ -1,0 +1,45 @@
+/* Stage styles shared by every HyperFrames block. Colours are CSS variables set per lesson from the palette;
+   type classes (.t-hero … .t-meta) come from dist/tokens.css. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { overflow: hidden; background: var(--ground); }
+body { font-family: var(--font-text); color: var(--ink); -webkit-font-smoothing: antialiased; }
+#root.lab-root { position: relative; overflow: hidden; background: var(--ground); color: var(--ink); }
+.ground { position: absolute; inset: 0; background:
+  radial-gradient(120% 90% at 22% 18%, color-mix(in srgb, var(--accent) 7%, var(--ground)), var(--ground) 62%),
+  var(--ground); }
+.ground.flood { background: radial-gradient(110% 90% at 30% 25%, var(--deep-soft), var(--deep) 70%); }
+.grain { position: absolute; inset: 0; opacity: 0.035; mix-blend-mode: multiply; pointer-events: none; z-index: 5; }
+.blk { position: absolute; inset: 0; }
+.blk svg { overflow: visible; }
+.full { position: absolute; left: 0; top: 0; }
+
+/* section mark: a short accent rule + the section name (not a chip, not a number, not caps) */
+.mark { position: absolute; left: 96px; top: 48px; display: flex; align-items: center; gap: 12px; color: var(--ink-2); z-index: 6; }
+.mark i { display: block; width: 28px; height: 4px; border-radius: 2px; background: var(--accent); }
+.fmt-portrait .mark { left: 80px; top: 196px; }
+.flooded .mark, .on-world .mark { color: var(--ink); }
+
+/* label plate: readable over art, attached to its thing by a leader */
+.lab { position: absolute; color: var(--ink); text-wrap: balance; }
+.plate { position: absolute; background: color-mix(in srgb, var(--surface) 94%, transparent); border-radius: var(--r-plate);
+  padding: 10px 16px 11px; box-shadow: var(--elev-1); color: var(--ink); text-wrap: balance; }
+.plate.acc { background: var(--accent-fill); color: var(--on-accent); }
+.leader { fill: none; stroke: var(--ink); stroke-opacity: 0.7; stroke-width: 2; stroke-linecap: round; }
+.leader-dot { fill: var(--ink); }
+.draw { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.w { display: inline-block; }
+.acc-text { color: var(--accent-text); }
+.ink-2 { color: var(--ink-2); }
+
+/* captions (render only; the live player shows its own under the stage) */
+.caps-layer { position: absolute; left: 0; right: 0; bottom: 28px; height: 0; z-index: 8; }
+.fmt-portrait .caps-layer { bottom: 300px; }
+.cap { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; opacity: 0; }
+.cap span { display: inline-block; max-width: 1040px; padding: 8px 18px 10px; border-radius: 12px; background: var(--scrim); color: #fff; text-wrap: balance; }
+.fmt-portrait .cap span { max-width: 600px; }
+
+/* T0 type-led blocks */
+.type-led { position: absolute; }
+.underline { position: absolute; height: 6px; border-radius: 3px; background: var(--accent); transform-origin: left center; }
+.scene { position: absolute; inset: 0; overflow: hidden; }
+.scene-in { position: absolute; inset: 0; overflow: hidden; }

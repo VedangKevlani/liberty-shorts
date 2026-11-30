@@ -1,0 +1,13 @@
+{
+  "name": "Liberty Shorts",
+  "short_name": "Liberty Shorts",
+  "description": "Type a topic, get a one-minute narrated video lesson.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0A6AA6",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

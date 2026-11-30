@@ -1,0 +1,21 @@
+/* generated from tokens.json by tools/build-tokens.mjs: do not edit */
+@font-face{font-family:"Bricolage Grotesque";src:url("fonts/bricolage-grotesque-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:block}
+@font-face{font-family:"Bricolage Grotesque";src:url("fonts/bricolage-grotesque-latin-800-normal.woff2") format("woff2");font-weight:800;font-display:block}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("fonts/atkinson-hyperlegible-next-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:block}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("fonts/atkinson-hyperlegible-next-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:block}
+@font-face{font-family:"Atkinson Hyperlegible Mono";src:url("fonts/atkinson-hyperlegible-mono-latin-500-normal.woff2") format("woff2");font-weight:500;font-display:block}
+:root{--ground:#F2F3EF;--ground-2:#E4E7E1;--surface:#FBFBF8;--ink:#1A1E23;--ink-2:#454D57;--line:#B9C0B8;--shadow:#1A1E23;--on-deep:#F7F7F2;--scrim:rgba(26, 30, 35, 0.86);--pair-a:#0A6AA6;--pair-b:#A84F00;--pair-a-fill:#56B4E9;--pair-b-fill:#E69F00;--font-display:'Bricolage Grotesque', 'Atkinson Hyperlegible Next', sans-serif;--font-text:'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif;--font-mono:'Atkinson Hyperlegible Mono', ui-monospace, monospace;--r-structural:2px;--r-machined:10px;--r-plate:14px;--r-pill:999px;--elev-1:0 1px 0 rgba(26,30,35,0.06), 0 6px 14px -6px rgba(26,30,35,0.22);--elev-2:0 2px 0 rgba(26,30,35,0.06), 0 14px 28px -10px rgba(26,30,35,0.28);--elev-3:0 3px 0 rgba(26,30,35,0.06), 0 26px 44px -16px rgba(26,30,35,0.34);--s0:4px;--s1:8px;--s2:12px;--s3:16px;--s4:24px;--s5:32px;--s6:48px;--s7:64px;--s8:96px;--ease-arrive:cubic-bezier(0.16,1,0.3,1);--ease-settle:cubic-bezier(0.22,1,0.36,1);--ease-travel:cubic-bezier(0.65,0,0.35,1);--ease-exit:cubic-bezier(0.55,0,1,0.45);--ease-draw:cubic-bezier(0.45,0,0.2,1);--ease-fall:cubic-bezier(0.5,0,0.75,0);--ease-linear:cubic-bezier(0,0,1,1)}
+.fmt-landscape .t-hero{font-family:var(--font-display);font-size:72px;line-height:1.02;letter-spacing:-0.02em;font-weight:800}
+.fmt-landscape .t-h1{font-family:var(--font-display);font-size:52px;line-height:1.06;letter-spacing:-0.015em;font-weight:700}
+.fmt-landscape .t-h2{font-family:var(--font-display);font-size:36px;line-height:1.12;letter-spacing:-0.01em;font-weight:700}
+.fmt-landscape .t-label{font-family:var(--font-text);font-size:26px;line-height:1.18;letter-spacing:0em;font-weight:700}
+.fmt-landscape .t-body{font-family:var(--font-text);font-size:22px;line-height:1.3;letter-spacing:0em;font-weight:400}
+.fmt-landscape .t-caption{font-family:var(--font-text);font-size:26px;line-height:1.3;letter-spacing:0em;font-weight:400}
+.fmt-landscape .t-meta{font-family:var(--font-text);font-size:18px;line-height:1.2;letter-spacing:0.01em;font-weight:700}
+.fmt-portrait .t-hero{font-family:var(--font-display);font-size:76px;line-height:1.02;letter-spacing:-0.02em;font-weight:800}
+.fmt-portrait .t-h1{font-family:var(--font-display);font-size:58px;line-height:1.06;letter-spacing:-0.015em;font-weight:700}
+.fmt-portrait .t-h2{font-family:var(--font-display);font-size:42px;line-height:1.12;letter-spacing:-0.01em;font-weight:700}
+.fmt-portrait .t-label{font-family:var(--font-text);font-size:30px;line-height:1.18;letter-spacing:0em;font-weight:700}
+.fmt-portrait .t-body{font-family:var(--font-text);font-size:26px;line-height:1.3;letter-spacing:0em;font-weight:400}
+.fmt-portrait .t-caption{font-family:var(--font-text);font-size:30px;line-height:1.3;letter-spacing:0em;font-weight:400}
+.fmt-portrait .t-meta{font-family:var(--font-text);font-size:22px;line-height:1.2;letter-spacing:0.01em;font-weight:700}
