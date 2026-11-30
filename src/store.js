@@ -39,6 +39,11 @@ class SharedStore {
       method, body: body && JSON.stringify(body),
       headers: this.headers({ ...(body ? { "Content-Type": "application/json" } : {}), ...(prefer ? { Prefer: prefer } : {}) }),
     });
+    // a sign-in that has gone bad must never stop anyone reading the shelves: read again as a visitor
+    if (r.status === 401 && this.session && method === "GET") {
+      const again = await fetch(`${this.url}/rest/v1/${path}`, { headers: { apikey: this.key, Authorization: `Bearer ${this.key}` } });
+      if (again.ok) return again.json();
+    }
     if (r.status === 401 || r.status === 403) throw new Error(DENIED);
     if (!r.ok) throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
     return r.status === 204 ? null : r.json();

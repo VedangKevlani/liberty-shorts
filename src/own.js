@@ -68,7 +68,13 @@ const lines = (s) => String(s || "").split(/\n+/).map((x) => x.replace(/^\s*(?:[
  */
 export function buildOwnLesson(f) {
   const problems = [];
-  const need = (ok, msg) => { if (!ok) problems.push(msg); };
+  const FIELDS = [["topic", f.topic], ["oTitle", f.title], ["oOpening", f.opening], ["oSteps", f.steps], ["oExample", f.example],
+    ["oMistake", f.mistake], ["oTruth", f.truth], ["oLife", f.life], ["oKey", f.keyIdea], ["oQuestion", f.question], ["oAnswer", f.answer],
+    ...(f.terms || []).flatMap((t) => [["oTerms", t.word], ["oTerms", t.meaning]])];
+  const fieldOf = (text) => (FIELDS.find(([, v]) => v && String(v).includes(String(text).trim())) || [null])[0];
+  // each problem remembers the form field it's about (the page opens the right tab and focuses it)
+  let field = null;
+  const need = (ok, msg, at) => { if (!ok) { problems.push(msg); field ||= at; } };
   const topic = String(f.topic || "").trim();
   const title = String(f.title || topic).trim();
   const opening = String(f.opening || "").trim();
@@ -76,40 +82,40 @@ export function buildOwnLesson(f) {
   const ex = f.useMaths ? workedExample(topic) : null;
   const steps = lines(f.steps), example = lines(f.example);
 
-  need(topic.length >= 3, "Type the topic in the box at the top.");
-  need(opening, "Write an opening: a question or a tiny story that makes children curious.");
-  need(terms.length >= 2 && terms.length <= 3, "Add 2 or 3 key words, each with what it means.");
+  need(topic.length >= 3, "Type the topic in the box at the top.", "topic");
+  need(opening, "Write an opening: a question or a tiny story that makes children curious.", "oOpening");
+  need(terms.length >= 2 && terms.length <= 3, "Add 2 or 3 key words, each with what it means.", "oTerms");
   for (const t of terms) {
-    need(t.word.trim() && t.meaning.trim(), `Give “${t.word || "each key word"}” a word and a meaning.`);
-    need(words(t.word).length <= 3, `Keep the key word “${t.word}” to 3 words or fewer.`);
+    need(t.word.trim() && t.meaning.trim(), `Give “${t.word || "each key word"}” a word and a meaning.`, "oTerms");
+    need(words(t.word).length <= 3, `Keep the key word “${t.word}” to 3 words or fewer.`, "oTerms");
   }
-  if (f.useMaths && !ex) problems.push("The checked maths example only works for fraction and place value topics. Untick it and write your own steps.");
+  need(!(f.useMaths && !ex), "The checked maths example only works for fraction and place value topics. Untick it and write your own steps.", "oMaths");
   if (!ex) {
-    need(steps.length >= 3 && steps.length <= 4, "Write 3 or 4 steps that explain how it works, one per line.");
-    need(example.length >= 3 && example.length <= 4, "Write an example in 3 or 4 short lines, one per line.");
-    if (f.hookKind === "mistake") need(f.mistake && f.truth, "Write the common mistake and what's actually true.");
-    else need(lines(f.life).length >= 2, "Write a real-life case in 2 or 3 short lines.");
+    need(steps.length >= 3 && steps.length <= 4, "Write 3 or 4 steps that explain how it works, one per line.", "oSteps");
+    need(example.length >= 3 && example.length <= 4, "Write an example in 3 or 4 short lines, one per line.", "oExample");
+    if (f.hookKind === "mistake") need(f.mistake && f.truth, "Write the common mistake and what's actually true.", "oMistake");
+    else need(lines(f.life).length >= 2, "Write a real-life case in 2 or 3 short lines.", "oLife");
   }
   const ownClosing = !ex || String(f.question || "").trim();   // with the maths example, its exact question is the default
   if (ownClosing) {
-    need(f.keyIdea, "Write the big idea in one sentence.");
-    need(f.question, "Write a question for children to answer at the end.");
+    need(f.keyIdea, "Write the big idea in one sentence.", "oKey");
+    need(f.question, "Write a question for children to answer at the end.", "oQuestion");
   }
-  need(words(f.question).length <= 10, "Keep the closing question to 10 words or fewer, so it fits on screen.");
+  need(words(f.question).length <= 10, "Keep the closing question to 10 words or fewer, so it fits on screen.", "oQuestion");
   const long = [opening, f.keyIdea, ...steps, ...example, ...lines(f.life), f.mistake, f.truth, ...terms.map((t) => t.meaning)]
     .filter((s) => s && words(s).length > 30);
-  if (long.length) problems.push(`Keep each sentence under 30 words. This one is too long: “${long[0].slice(0, 60)}…”`);
-  if (problems.length) return { plan: null, problems };
+  if (long.length) { problems.push(`Keep each sentence under 30 words. This one is too long: “${long[0].slice(0, 60)}…”`); field ||= fieldOf(long[0]); }
+  if (problems.length) return { plan: null, problems, field };
 
   // safety: every field, and every written calculation recomputed
   const all = [topic, title, opening, ...terms.flatMap((t) => [t.word, t.meaning]), ...steps, ...example, f.mistake, f.truth, ...lines(f.life), f.keyIdea, f.question, f.answer];
   for (const s of all.filter(Boolean)) {
     const c = checkText(s, "topic");
-    if (!c.ok) return { plan: null, problems: [`${c.reason} (in “${String(s).slice(0, 50)}”)`] };
+    if (!c.ok) return { plan: null, problems: [`${c.reason} (in “${String(s).slice(0, 50)}”)`], field: fieldOf(s) };
   }
   for (const s of all.filter(Boolean)) {
     const w = checkArithmetic(s);
-    if (w.length) return { plan: null, problems: [`Check this calculation: “${w[0].written}”. It should be ${w[0].correct}.`] };
+    if (w.length) return { plan: null, problems: [`Check this calculation: “${w[0].written}”. It should be ${w[0].correct}.`], field: fieldOf(s) };
   }
 
   const max = (block) => BLOCK_META[block].labels[2] + 2;   // the same allowance the lesson writer's labels get

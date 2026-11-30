@@ -1,11 +1,12 @@
 // Client for the Kokoro worker: one sentence at a time, in order.
+import { asset } from "./paths.js";
 export const VOICES = {
   af_heart: "Heart (US)", am_michael: "Michael (US)", bf_emma: "Emma (UK)", bm_george: "George (UK)",
 };
 
 export class Voice {
   constructor() {
-    this.worker = new Worker(new URL("./voice.worker.js", import.meta.url), { type: "module" });
+    this.worker = new Worker(asset("voice.worker.js"), { type: "module" });
     this.n = 0;
     this.wait = new Map();
     this.queue = Promise.resolve();

@@ -7,6 +7,7 @@
 //              don't repeat each other. Blocks are chosen per scene from the design lab's catalog.
 // Output limits are light (lengths only): heavy regex limits made the model squeeze words and lose the thread.
 // Each scene is checked afterwards; a failing scene gets one targeted rewrite.
+import { asset } from "./paths.js";
 import { CreateWebWorkerMLCEngine, hasModelInCache } from "@mlc-ai/web-llm";
 import { BLOCK_META, SECTION_BLOCKS, METAPHORS } from "../../design-lab/src/core/catalog.js";
 import { mergedTokens } from "./words.js";
@@ -279,7 +280,7 @@ export class Planner {
       if (i % 2 === 1 && !/device was lost|disposed/i.test(errText(lastErr))) continue;   // retry only after a reset
       if (i % 2 === 1) await new Promise((r) => setTimeout(r, 3000));
       this.startLog.push(`starting ${id} (try ${i % 2 + 1}); cached: ${await inCache(id)}`);
-      const worker = new Worker(new URL("./llm.worker.js", import.meta.url), { type: "module" });
+      const worker = new Worker(asset("llm.worker.js"), { type: "module" });
       try {
         this.engine = await CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: (p) => onProgress && onProgress(p) },
           // writing + fact-check + rewrites stay in one cached conversation. Small prefill chunks keep each GPU job

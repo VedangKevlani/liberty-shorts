@@ -155,6 +155,7 @@ function setupHow() {
   const show = () => {
     const m = how();
     $("notesPanel").hidden = m !== "notes"; $("ownPanel").hidden = m !== "own";
+    $("ideasRow").hidden = m !== "auto";   // topic ideas only help when the app writes the lesson
     store$.set("ls-how", m);
     if (needWriter()) startWriter();
     renderReadiness();
@@ -168,6 +169,8 @@ function setupHow() {
     $("oMathsRow").hidden = !workedExample($("topic").value || "");
     const on = !$("oMathsRow").hidden && $("oMaths").checked;
     document.querySelectorAll("[data-nomaths]").forEach((e) => { e.hidden = on; });
+    $("oMathsNote").hidden = !on; $("oMathsFinish").hidden = !on;
+    ticks();
   };
   $("topic").addEventListener("input", maths); $("oMaths").addEventListener("change", maths);
   // drafts are kept in this browser, so a half-written lesson survives a reload
@@ -181,12 +184,46 @@ function setupHow() {
   const save = () => store$.set("ls-draft", JSON.stringify({ ...Object.fromEntries(fields.map((id) => [id, $(id).value])), terms: terms.map((e) => e.value) }));
   [...fields.map((id) => $(id)), ...terms].forEach((el) => el.addEventListener("input", save));
   $("ownPanel").addEventListener("submit", (e) => e.preventDefault());
-  // a second "Make my video" under the form and the notes box: same as the one beside the topic box
-  document.querySelectorAll(".panel-make").forEach((b) => b.addEventListener("click", () => {
-    if (!$("topic").value.trim()) { $("topic").focus(); $("topic").scrollIntoView({ behavior: "smooth", block: "center" }); showTopicProblem("Type the topic in the box at the top first.", "The topic is missing."); return; }
-    $("ask").requestSubmit();
-  }));
+
+  // the form's three tabs: Start, Explain, Finish (Back / Next, and a tick on each tab that's filled in)
+  const TABS = ["start", "explain", "finish"];
+  document.querySelectorAll(".own-tabs [data-tab]").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
+  $("oBack").addEventListener("click", () => openTab(TABS[Math.max(0, TABS.indexOf(currentTab()) - 1)]));
+  $("oNext").addEventListener("click", () => openTab(TABS[Math.min(2, TABS.indexOf(currentTab()) + 1)]));
+  $("ownPanel").addEventListener("input", ticks);
+  $("ownPanel").addEventListener("change", ticks);
+  openTab("start");
   show(); maths();
+}
+
+const currentTab = () => (document.querySelector(".own-tabs [aria-selected=true]") || {}).dataset?.tab || "start";
+function openTab(name) {
+  document.querySelectorAll(".own-tabs [data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".own-step").forEach((el) => { el.hidden = el.dataset.step !== name; });
+  $("oBack").hidden = name === "start";
+  $("oNext").hidden = name === "finish";
+}
+/** Open the tab holding a form field and put the cursor in it (used when the form has a problem). */
+function openField(id) {
+  if (!id) return;
+  if (id === "topic") { $("topic").focus(); return; }
+  const el = $(id), step = el && el.closest(".own-step");
+  if (step) openTab(step.dataset.step);
+  (id === "oTerms" ? el.querySelector("input") : el)?.focus();
+}
+/** A tick on each tab once its part is filled in (only a guide: the full check runs on Make). */
+function ticks() {
+  const v = (id) => $(id).value.trim(), lines = (id) => v(id).split(/\n+/).filter((x) => x.trim()).length;
+  const t = [...document.querySelectorAll("#oTerms input")].map((e) => e.value.trim());
+  const pairs = [0, 2, 4].filter((i) => t[i] && t[i + 1]).length;
+  const maths = !$("oMathsRow").hidden && $("oMaths").checked;
+  const mistake = document.querySelector("input[name=oHook]:checked").value === "mistake";
+  const done = {
+    start: !!v("oOpening") && pairs >= 2,
+    explain: maths || (lines("oSteps") >= 3 && lines("oExample") >= 3 && (mistake ? !!(v("oMistake") && v("oTruth")) : lines("oLife") >= 2)),
+    finish: maths && !v("oQuestion") ? true : !!(v("oKey") && v("oQuestion")),
+  };
+  document.querySelectorAll(".own-tabs [data-tab]").forEach((b) => b.classList.toggle("done", done[b.dataset.tab]));
 }
 
 /* ------------------------------------------------------------------ voice preview */
@@ -212,7 +249,7 @@ async function make(topic) {
   $("ownErr").textContent = "";
   if (mode === "own") {
     own = buildOwnLesson(ownForm(topic));
-    if (own.problems.length) { $("ownErr").textContent = own.problems[0]; $("ownPanel").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (own.problems.length) { $("ownErr").textContent = own.problems[0]; openField(own.field); return; }
   } else if (mode === "notes") {
     myNotes = $("myNotes").value.trim();
     if (myNotes.length < 40) { showTopicProblem("Paste your notes in the box first (at least a few lines).", "Your notes are missing."); $("myNotes").focus(); return; }
@@ -411,6 +448,7 @@ async function boot() {
   window.__app.store = store;
   log(`page: ${STUDIO ? "studio" : "shelves"}; device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
   if (STUDIO && !handheld) teacher = await store.isTeacher();   // still signed in from before?
+  if (STUDIO) $("navShelf").href = "#/shelves";   // in the studio, the list of all shelves (with New shelf)
   const showNav = () => {
     $("navMake").hidden = !maker();
     $("signOut").hidden = !(teacher && store.mode === "shared");
