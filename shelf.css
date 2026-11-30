@@ -326,3 +326,27 @@ table.data tr.muted td { color: var(--ink-2); }
 .site-foot .privacy summary { font-weight: 700; color: var(--ink); }
 .site-foot .privacy ul { margin: 8px 0 4px; padding-left: 20px; max-width: 80ch; }
 .site-foot .privacy li { margin: 0 0 8px; line-height: 1.45; }
+
+/* a teacher's own video: Remove, under the title */
+.vids li { position: relative; }
+.vid-remove { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; border: 0; background: none; padding: 4px 6px 4px 2px;
+  font: inherit; font-size: 14px; font-weight: 700; color: #A3261B; border-radius: 8px; cursor: pointer; }
+.vid-remove svg { width: 16px; height: 16px; fill: currentColor; }
+.vid-remove:hover:not(:disabled) { background: #F9E1E6; }
+.vid-remove:disabled { color: #9AA39A; cursor: default; }
+
+/* the finished video: a banner at the top of the lesson */
+.ready-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 16px;
+  background: #DDF1E5; border: 2px solid #1F7A4D; border-radius: 14px; }
+.ready-banner svg { width: 28px; height: 28px; fill: #1F7A4D; flex: none; }
+.ready-banner p { margin: 0; flex: 1 1 260px; }
+.ready-banner[hidden] { display: none; }
+
+/* admin: email alerts status */
+.email-status.off { border-left: 6px solid #A84F00; }
+.email-status.on { border-left: 6px solid #1F7A4D; }
+.email-status ul { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.email-status code { font-size: 13px; background: var(--ground-2, #EEF0EA); padding: 1px 5px; border-radius: 5px; }
+.replies li.bad b { color: #A3261B; } .replies li.ok b { color: #1F7A4D; }
+.side-check { font-size: 15px; margin-top: -4px; }
+.new-tag { font-size: 11px; font-weight: 800; color: #fff; background: #6B4FA0; border-radius: 999px; padding: 1px 7px; }

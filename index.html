@@ -26,11 +26,11 @@
 <script src="coi-serviceworker.min.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="tokens.css?v=mx3ib0o2">
-<link rel="stylesheet" href="lab.css?v=mx3ib0o2">
-<link rel="stylesheet" href="scene.css?v=mx3ib0o2">
-<link rel="stylesheet" href="app.css?v=mx3ib0o2">
-<link rel="stylesheet" href="shelf.css?v=mx3ib0o2">
+<link rel="stylesheet" href="tokens.css?v=mx3s31c5">
+<link rel="stylesheet" href="lab.css?v=mx3s31c5">
+<link rel="stylesheet" href="scene.css?v=mx3s31c5">
+<link rel="stylesheet" href="app.css?v=mx3s31c5">
+<link rel="stylesheet" href="shelf.css?v=mx3s31c5">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -188,6 +188,7 @@ So it costs more than a thousand dollars."></textarea>
         </fieldset>
 
         <div class="side-row"><label class="field-label" for="theme">Pictures</label><select id="theme" class="inp"></select></div>
+        <label class="check side-check"><input type="checkbox" id="topicPics" checked> Pictures that match the topic <span class="new-tag">New</span></label>
 
         <fieldset class="voice">
           <legend>Narrator</legend>
@@ -214,7 +215,13 @@ So it costs more than a thousand dollars."></textarea>
   <section class="lesson" id="lesson" hidden aria-label="Your lesson">
     <div class="lesson-head">
       <h2 id="lessonTitle" class="lesson-title"></h2>
-      <button type="button" id="again" class="btn ghost" hidden>New topic</button>
+      <button type="button" id="again" class="btn ghost" hidden>Make another video</button>
+    </div>
+    <div class="ready-banner" id="readyBanner" role="status" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/></svg>
+      <p><b>Your video is ready.</b> Download it, or add it to a shelf so students can watch it.</p>
+      <button type="button" class="btn primary small" id="readyDl">Download</button>
+      <button type="button" class="btn ghost small" id="readyShelf">Add to a shelf</button>
     </div>
 
     <div class="lesson-grid">
@@ -414,11 +421,11 @@ So it costs more than a thousand dollars."></textarea>
     <p>Videos are made in your browser: the lesson writer (Qwen3 through WebLLM), the voice (Kokoro-82M) and the
       animation. Topics are checked for safety before anything is written, and every finished lesson is checked again.
       Only teachers have accounts. What is stored online is listed under "Your data" above.</p>
-    <p>Qwen3 and WebLLM (Apache-2.0) · Kokoro-82M and kokoro-js (Apache-2.0) · Anime.js (MIT) · mp4-muxer (MIT) ·
+    <p>Qwen3 and WebLLM (Apache-2.0) · Kokoro-82M and kokoro-js (Apache-2.0) · Anime.js (MIT) · mp4-muxer (MIT) · Fluent Emoji pictures by Microsoft (MIT, <a href="pics/LICENSE.txt">licence</a>) · emojibase (MIT) ·
       Bricolage Grotesque and Atkinson Hyperlegible (SIL Open Font License 1.1).</p>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="app.js?v=mx3ib0o2"></script>
+<script type="module" src="app.js?v=mx3s31c5"></script>
 </body>
 </html>
