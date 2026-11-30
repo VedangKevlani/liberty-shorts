@@ -48,9 +48,19 @@ for (const f of readdirSync(`${LAB}/dist/fonts`)) copyFileSync(`${LAB}/dist/font
 // find the worker awake. This site always wants credentialless, so it is the default.
 if (existsSync("node_modules/coi-serviceworker/coi-serviceworker.js")) {
   const sw = readFileSync("node_modules/coi-serviceworker/coi-serviceworker.js", "utf8");
-  if (!sw.includes("let coepCredentialless = false;")) throw new Error("coi-serviceworker changed: check the credentialless default");
-  writeFileSync("dist/coi-serviceworker.min.js", sw.replace("let coepCredentialless = false;",
-    "let coepCredentialless = true;   // Liberty Shorts: always (see tools/build.mjs)"));
+  // Two more fixes, below:
+  // - Requests to other sites (the shelf's Supabase database and storage, the model downloads) are left to the
+  //   browser. Under COEP credentialless the browser handles them itself; the worker re-wrapping them only broke
+  //   things: a "204 No Content" answer (any database call that returns nothing) threw inside the worker, and the
+  //   page saw "Failed to fetch".
+  // - Answers that can't have a body (101, 204, 205, 304) are re-wrapped without one.
+  const FETCH = 'self.addEventListener("fetch", function (event) {\n        const r = event.request;';
+  const BODY = "return new Response(response.body, {";
+  for (const s of ["let coepCredentialless = false;", FETCH, BODY]) if (!sw.includes(s)) throw new Error(`coi-serviceworker changed: "${s.slice(0, 40)}…" not found`);
+  writeFileSync("dist/coi-serviceworker.min.js", sw
+    .replace("let coepCredentialless = false;", "let coepCredentialless = true;   // Liberty Shorts: always (see tools/build.mjs)")
+    .replace(FETCH, `${FETCH}\n        if (new URL(r.url).origin !== self.location.origin) return;   // Liberty Shorts: other sites go straight to the browser`)
+    .replace(BODY, "return new Response([101, 204, 205, 304].includes(response.status) ? null : response.body, {"));
 }
 const pics = buildPictures("dist/pics");
 console.log(`topic pictures: ${pics.count} (${pics.kb} KB)`);
