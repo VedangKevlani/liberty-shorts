@@ -232,7 +232,7 @@ export class Shelves {
     const li = document.createElement("li");
     const thumb = await fileUrl(this.store, v.thumb);
     li.innerHTML = `<button type="button" class="vid" aria-label="Watch ${esc(v.title)}">
-      <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : ""}
+      <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy" crossorigin="anonymous">` : ""}
         <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
         ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}</span>
       <span class="vid-title">${esc(v.title)}</span></button>

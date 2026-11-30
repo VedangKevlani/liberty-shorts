@@ -444,7 +444,9 @@ export class Account {
     const missing = [];
     if (!mail.pg_net) missing.push("the pg_net extension (Database > Extensions > pg_net)");
     if (!mail.send_to) missing.push("your email address: <code>update alert_settings set send_to = 'you@example.com';</code>");
-    if (!mail.key) missing.push(`the Resend key, saved in the Vault under the name <code>resend_api_key</code> (the Vault has: ${esc(mail.secret_names || "nothing")})`);
+    if (!mail.key) missing.push(`your Resend API key in the Supabase Vault (${mail.secret_names ? `the Vault has: ${esc(mail.secret_names)}, but none of them holds a key starting with re_` : "the Vault is empty"}).
+      In the SQL Editor run <code>select vault.create_secret('re_…your key…', 'resend_api_key');</code> with the key Resend showed you
+      when you made it (the name you gave it in Resend doesn't matter)`);
     const replies = (mail.replies || []).map((r) => {
       const ok = r.status_code >= 200 && r.status_code < 300;
       return `<li class="${ok ? "ok" : "bad"}"><b>${ok ? "Sent" : r.status_code ? `Refused (${r.status_code})` : "No answer yet"}</b> · ${esc(r.subject)} · ${ago(r.at)}
