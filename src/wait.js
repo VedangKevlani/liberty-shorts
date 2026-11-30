@@ -30,6 +30,11 @@ function art(kind, i) {
   return `<svg viewBox="${-w / 2 - pad} ${-h - pad} ${w + pad * 2} ${h + pad * 2}" aria-hidden="true">${defs.toString()}${o.svg}</svg>`;
 }
 
+// what the lesson writer is doing right now (planner steps), shown once the time estimate has run out
+const STEPS = { check: "checking your topic is right for school", notes: "reading up on your topic", write: "writing your lesson",
+  factcheck: "checking every fact", fix: "fixing a part that wasn't quite right", voice: "recording the voice" };
+const STALL_S = 120;   // no progress at all for this long: the graphics chip has probably stopped
+
 const fmtTime = (s) => (s >= 90 ? `about ${Math.round(s / 60)} minutes` : s >= 50 ? "about a minute" : s >= 20 ? `about ${Math.round(s / 10) * 10} seconds` : "a few seconds");
 
 /* ------------------------------------------------------------------ fractions for the sums game */
@@ -59,7 +64,7 @@ export class WaitingRoom {
   open(topic, onWatch) {
     this.topic = topic; this.onWatch = onWatch; this.notes = null;
     this.isMath = MATH.test(topic);
-    this.guess = ""; this.phase = "notes"; this.msgI = 0; this.eta = null;
+    this.guess = ""; this.phase = "notes"; this.msgI = 0; this.eta = null; this.step = "check"; this.aliveAt = performance.now();
     $("wait").hidden = false; $("ready").hidden = true; $("eta").hidden = false;
     this.setProgress(0.02);
     this.setMessage();
@@ -79,13 +84,20 @@ export class WaitingRoom {
     $("waitMsg").textContent = list[this.msgI % list.length];
   }
 
+  /** Work happened (a token was written or a sentence voiced). step: see STEPS. */
+  alive(step) { if (step) this.step = step; this.aliveAt = performance.now(); }
+
   /** Seconds until the video can be watched (re-estimated by the app as work progresses). */
   setETA(seconds) { this.eta = Math.max(3, seconds); this.etaAt = performance.now(); this.tickETA(); }
 
   tickETA() {
     if ($("wait").hidden || this.eta == null || !$("ready").hidden) return;
-    const left = Math.max(3, this.eta - (performance.now() - this.etaAt) / 1000);
-    $("eta").textContent = `Ready to watch in ${fmtTime(left)}`;
+    const left = this.eta - (performance.now() - this.etaAt) / 1000;
+    const idle = (performance.now() - this.aliveAt) / 1000;
+    $("eta").classList.toggle("late", idle > STALL_S);
+    if (idle > STALL_S) $("eta").textContent = `Nothing has changed for ${Math.round(idle / 60)} minutes, so the computer may have stopped working on it. Close other tabs, reload the page and try again.`;
+    else if (left > 4) $("eta").textContent = `Ready to watch in ${fmtTime(left)}`;
+    else $("eta").textContent = `Taking a little longer than usual. Still working: ${STEPS[this.step] || "nearly done"}…`;
     // a new encouraging line every 8 s
     if (!this._msgAt || performance.now() - this._msgAt > 8000) { this._msgAt = performance.now(); this.msgI++; this.setMessage(); }
   }

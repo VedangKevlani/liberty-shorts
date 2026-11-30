@@ -180,6 +180,11 @@ async function make(topic) {
     }
   };
   updateETA();
+  let lastStep = null;
+  planner.onWork = (step) => {
+    wait.alive(step);
+    if (step !== lastStep) { lastStep = step; log(`${((performance.now() - t0) / 1000).toFixed(1)} s  step: ${step}`); }
+  };
   try {
     const lesson = await makeLesson({
       topic, planner, voice, voiceId,
@@ -195,7 +200,7 @@ async function make(topic) {
         onNotes: (notes) => wait.setNotes(notes),
         onPlan: (plan) => { $("lessonTitle").textContent = plan.title; },
         onChapter: (k, state, extra) => ui.chapterState(k, state, extra),
-        onSentence: (s) => { st.voicedSent++; st.sentMs += s.ms; st.sentAudio += s.audio_s; updateETA(); },
+        onSentence: (s) => { wait.alive("voice"); st.voicedSent++; st.sentMs += s.ms; st.sentAudio += s.audio_s; updateETA(); },
         onScene: (scene, done) => { done(player.add(scene)); startWhenSafe(scene.k === 6); },
       },
     });

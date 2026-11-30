@@ -276,8 +276,11 @@ export class Planner {
     // No warm-up request: it was the heaviest moment of start-up and the point where weaker laptops' graphics reset.
   }
 
-  async _ask(messages, schema, { temperature = 0.5, maxTokens = 400, onToken } = {}) {
+  // step: what this request is for ("check" | "notes" | "write" | "factcheck" | "fix"); onWork(step) fires when it
+  // starts and on every token, so the page can show the step and tell working from stalled
+  async _ask(messages, schema, { temperature = 0.5, maxTokens = 400, onToken, step = "write" } = {}) {
     const t0 = performance.now();
+    if (this.onWork) this.onWork(step);
     const req = {
       messages, stream: true, temperature, top_p: 0.9, max_tokens: maxTokens,
       extra_body: { enable_thinking: false }, stream_options: { include_usage: true },
@@ -289,7 +292,7 @@ export class Planner {
       const stream = await this.engine.chat.completions.create(req);
       for await (const chunk of stream) {
         const d = chunk.choices?.[0]?.delta?.content || "";
-        if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); }
+        if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); if (this.onWork) this.onWork(step); }
         if (chunk.usage) usage = chunk.usage;
       }
     };
@@ -321,7 +324,7 @@ export class Planner {
     const r = await this._ask([
       { role: "system", content: SAFETY_PROMPT },
       { role: "user", content: `Topic: ${JSON.stringify(topic)}` },
-    ], schema, { temperature: 0, maxTokens: 80 });
+    ], schema, { temperature: 0, maxTokens: 80, step: "check" });
     try { const v = parse(r.text); return { ok: v.suitable === true, reason: String(v.reason || "") }; }
     catch { return { ok: false, reason: "no clear answer" }; }
   }
@@ -344,7 +347,7 @@ Answer: ${this.example.problem} = ${this.example.answer}
 Your STEPS must describe this same method. For QUESTION use exactly: What is ${this.check2.problem}? | ANSWER: ${this.check2.answer}`;
     }
     this.messages = [{ role: "system", content: this.system }, { role: "user", content: prompt }];
-    const r = await this._ask(this.messages, null, { temperature: 0.3, maxTokens: 420, onToken });
+    const r = await this._ask(this.messages, null, { temperature: 0.3, maxTokens: 420, onToken, step: "notes" });
     this.messages.push({ role: "assistant", content: r.text });
     const notes = parseNotes(r.text);
     if (this.example) {
@@ -405,7 +408,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
     let problems = errs, fixed = null, verified = !verify;
     for (let attempt = 0; attempt < 2 && !fixed; attempt++) {
       this.messages.push({ role: "user", content: `In your lesson, the ${key} scene has a problem: ${problems.join("; ")}. Rewrite just that scene as JSON so it is correct.` });
-      const rr = await this._ask(this.messages, sceneSchema(this.available, key), { temperature: 0.4 + attempt * 0.2, maxTokens: 280 });
+      const rr = await this._ask(this.messages, sceneSchema(this.available, key), { temperature: 0.4 + attempt * 0.2, maxTokens: 280, step: "fix" });
       this.messages.push({ role: "assistant", content: rr.text });
       let cand;
       try { cand = parse(rr.text); } catch { continue; }
@@ -425,7 +428,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
   async rewriteIntro(L, repairs, problem, soft = false) {
     const why = problem || "it must be about this lesson's topic in your own words, with no copied example";
     this.messages.push({ role: "user", content: `Rewrite the intro: ${why}. Two sentences that make a child curious about ${this.topic}.` });
-    const rr = await this._ask(this.messages, { type: "object", properties: { intro: { type: "string", minLength: 30, maxLength: 200 } }, required: ["intro"], additionalProperties: false }, { temperature: 0.5, maxTokens: 120 });
+    const rr = await this._ask(this.messages, { type: "object", properties: { intro: { type: "string", minLength: 30, maxLength: 200 } }, required: ["intro"], additionalProperties: false }, { temperature: 0.5, maxTokens: 120, step: "fix" });
     this.messages.push({ role: "assistant", content: rr.text });
     try { const x = parse(rr.text).intro; if (x && !this.introProblem(x, false)) { L.intro = x; repairs.push({ key: "intro", errs: [why], fixed: true }); return; } } catch {}
     repairs.push({ key: "intro", errs: [why], fixed: false, ...(soft ? {} : { verified: false }) });
@@ -439,7 +442,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
       required: ["scene", "problem"], additionalProperties: false } } }, required: ["problems"], additionalProperties: false };
     const ex = this.example ? ` The correct worked example is: ${this.example.problem} = ${this.example.answer} (${this.example.steps.join(" ")})` : "";
     this.messages.push({ role: "user", content: `Now check this lesson like a strict teacher before a child sees it. List every statement that is false, misleading, a wrong method or calculation, frightening or unsuitable for a child aged 8 to 12, or not about "${this.topic}". Check each fact and number carefully.${ex} If everything is correct, return an empty list.` });
-    const r = await this._ask(this.messages, schema, { temperature: 0.1, maxTokens: 360 });
+    const r = await this._ask(this.messages, schema, { temperature: 0.1, maxTokens: 360, step: "factcheck" });
     this.messages.push({ role: "assistant", content: r.text });
     try { return parse(r.text).problems.filter((p) => keys.includes(p.scene)); } catch { return []; }
   }
@@ -448,7 +451,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
   async verifyScene(key, sc) {
     const schema = { type: "object", properties: { correct: { type: "boolean" }, problem: { type: "string", maxLength: 200 } }, required: ["correct", "problem"], additionalProperties: false };
     this.messages.push({ role: "user", content: `Is the rewritten ${key} scene now completely correct and about "${this.topic}"? Labels: ${sc.labels.join(" | ")}. Narration: ${sc.narration} Answer with correct true/false and the problem if any.` });
-    const r = await this._ask(this.messages, schema, { temperature: 0, maxTokens: 120 });
+    const r = await this._ask(this.messages, schema, { temperature: 0, maxTokens: 120, step: "factcheck" });
     this.messages.push({ role: "assistant", content: r.text });
     try { const v = parse(r.text); return { ok: !!v.correct, problem: v.problem || "still not correct" }; } catch { return { ok: true }; }
   }

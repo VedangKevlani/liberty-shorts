@@ -105,3 +105,7 @@ html.handheld .make-only { display: none !important; }
 .dlg.watch { width: min(1040px, calc(100vw - 16px)); }
 .dlg.watch video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; margin-top: 12px; }
 .dlg-foot { padding: 12px 18px 16px; display: flex; justify-content: flex-end; }
+
+/* waiting screen: longer status lines wrap; a stalled run is shown in red */
+.wait .eta { white-space: normal; max-width: 52ch; }
+.wait .eta.late { color: #A3261B; }
