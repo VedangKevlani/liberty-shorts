@@ -249,7 +249,8 @@ export class Shelves {
   async remove(v, li, btn) {
     if (!confirm(`Remove “${v.title}” from the shelf? Nobody will be able to watch it any more. This can't be undone.`)) return;
     btn.disabled = true; btn.lastChild.textContent = "Removing…";
-    try { await this.store.removeVideo(v.id); li.remove(); }
+    // then redraw the shelf: an emptied subject says "No videos here yet", and the next video moves up into the gap
+    try { await this.store.removeVideo(v.id); li.remove(); await this.renderSubjects(); }
     catch (e) { btn.disabled = false; btn.lastChild.textContent = "Remove"; alert(e.message || "It couldn't be removed. Try again."); }
   }
 
