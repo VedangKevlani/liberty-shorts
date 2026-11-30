@@ -350,3 +350,5 @@ table.data tr.muted td { color: var(--ink-2); }
 .replies li.bad b { color: #A3261B; } .replies li.ok b { color: #1F7A4D; }
 .side-check { font-size: 15px; margin-top: -4px; }
 .new-tag { font-size: 11px; font-weight: 800; color: #fff; background: #6B4FA0; border-radius: 999px; padding: 1px 7px; }
+.btn.ghost.danger { color: #A3261B; }
+.btn.ghost.danger:hover:not(:disabled) { box-shadow: inset 0 0 0 2px #A3261B; }
