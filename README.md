@@ -66,6 +66,34 @@ tick "Auto Confirm User"; then in the SQL Editor run `insert into teachers (emai
 case');`. Also turn off "Allow new users to sign up" under Authentication > Sign In / Providers.
 Give the teacher their starting password privately; they can change it in the studio (Change password, next to
 Sign out). If one is forgotten, delete the user and add it again with a new password (the teachers list entry stays).
+(Once `accounts.sql` is run, the steps below replace this.)
+
+**Accounts, private requests and alerts (once, after lock.sql).** Run `supabase/accounts.sql` the same way. Then:
+
+1. *Make your own account first*, before sign-ups are switched on: Authentication > Users > Add user, with your
+   email, a password, and "Auto Confirm User" ticked.
+2. Make it the site owner, in the SQL Editor: `update profiles set role = 'super', approved_at = now() where email = 'your email';`
+3. Authentication > Sign In / Providers: turn **on** "Allow new users to sign up" and turn **off** "Confirm email".
+   (Supabase's built-in mailer only sends to your own team, so a teacher would never get a confirmation email.
+   Approval on the admin page is the check instead: confirm with the teacher that the email is theirs.)
+4. Email alerts: make a free account at resend.com with your email, create an API key, then in the SQL Editor:
+   `select vault.create_secret('re_your_key', 'resend_api_key');` and
+   `update alert_settings set send_to = 'your email';`
+   (Resend's free sender, onboarding@resend.dev, can only send to the address the Resend account is under.)
+
+Then: teachers press "Teachers: sign in" (bottom of the page) > "Ask for a teacher account". You get an email, and
+the request is on the admin page (`#/admin`, the Admin tab) to Approve or Decline. "Trouble signing in?" also emails
+you; on the admin page you can give that teacher a temporary password, which they change on their Profile page.
+You're also emailed when a teacher makes a shelf or marks a request made / declined / reopened (not for your own
+changes). At most 20 emails an hour; everything is listed on the admin page anyway.
+
+Students never have accounts and are never asked for their name. A request carries only the topic and the class
+teacher they pick; views and downloads are counted per video and per class teacher. Requests are visible only to
+signed-in teachers (the Requests tab). Teachers' display names are public in the class-teacher list; their emails
+and classes are not.
+
+If the site address changes (for example a renamed repository), update the link in alert emails:
+`update alert_settings set site = 'https://…/';`
 
 **Removing something unsuitable.** In Supabase, open Table Editor, find the row (videos, requests, subjects or
 shelves), and tick `hidden`. It disappears from the site at once.

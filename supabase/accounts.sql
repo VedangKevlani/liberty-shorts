@@ -5,10 +5,11 @@
 --   accounts   Teachers ask for an account on the site (name, email, password, the classes they teach). The account
 --              is "pending" and can do nothing until the site owner (the "super" account) approves it on the admin
 --              page (#/admin). Roles: pending, teacher, super, removed.
---   requests   Students give their name, grade and class teacher with each video request. Requests are no longer
---              public: only signed-in teachers can read them (the Requests page). Anyone can still send one.
---   usage      Every time a shelf video is watched or downloaded, one row in events: which video, and the student's
---              name, grade and class teacher if they told us (or the teacher's account if one is signed in).
+--   requests   Students pick their class teacher with each video request. No names, grades or anything else about
+--              the student. Requests are no longer public: only signed-in teachers can read them (the Requests page).
+--              Anyone can still send one.
+--   usage      Every time a shelf video is watched or downloaded, one row in events: which video, phone or computer,
+--              and the class teacher if the student picked one (or the teacher's account if a teacher is signed in).
 --   alerts     A row in alerts, and an email to the site owner, when: a teacher asks for an account, someone reports
 --              a sign-in problem, a teacher makes a shelf, or a teacher marks a request made / declined / open again.
 --              Email is sent through Resend (resend.com, free), once its key is saved in the Vault (see README).
@@ -177,8 +178,6 @@ drop trigger if exists alert_new_shelf on shelves;
 create trigger alert_new_shelf after insert on shelves for each row execute function alert_new_shelf();
 
 -- ================================================================ requests: who asked, and private to teachers
-alter table requests add column if not exists student_name     text check (char_length(student_name) between 2 and 40);
-alter table requests add column if not exists grade            text check (grade ~ '^([1-9]|1[0-3])$');
 alter table requests add column if not exists class_teacher    text check (char_length(class_teacher) between 2 and 60);
 alter table requests add column if not exists class_teacher_id uuid references profiles(id) on delete set null;
 alter table requests add column if not exists handled_by       uuid references auth.users(id) on delete set null;
@@ -193,7 +192,7 @@ drop policy if exists "add" on requests;
 drop policy if exists "students ask" on requests;
 create policy "students ask" on requests for insert to anon, authenticated with check (
   not hidden and votes = 1 and status = 'open' and video_id is null and handled_by is null and handled_at is null
-  and student_name is not null and grade is not null and class_teacher is not null);
+  and class_teacher is not null);
 -- "Me too" votes are gone with the public list
 revoke execute on function vote_request(uuid) from public, anon, authenticated;
 
@@ -210,10 +209,10 @@ create trigger limit_requests before insert on requests for each row execute fun
 
 /** All requests, with shelf, subject and teacher names, for the Requests page (teachers only; empty for anyone else). */
 create or replace function teacher_requests() returns table (
-  id uuid, topic text, shelf_id text, shelf text, subject_id uuid, subject text, student_name text, grade text,
+  id uuid, topic text, shelf_id text, shelf text, subject_id uuid, subject text,
   class_teacher text, mine boolean, status text, handled_by text, handled_at timestamptz, video_id uuid, created_at timestamptz)
 language sql stable security definer set search_path = public as $$
-  select r.id, r.topic, r.shelf_id, sh.name, r.subject_id, su.name, r.student_name, r.grade, r.class_teacher,
+  select r.id, r.topic, r.shelf_id, sh.name, r.subject_id, su.name, r.class_teacher,
          coalesce(r.class_teacher_id = auth.uid(), false), r.status, hp.name, r.handled_at, r.video_id, r.created_at
   from requests r join shelves sh on sh.id = r.shelf_id left join subjects su on su.id = r.subject_id
        left join profiles hp on hp.id = r.handled_by
@@ -226,8 +225,7 @@ create or replace function alert_request(r requests, what text) returns void lan
 begin
   if is_super() then return; end if;   -- the site owner isn't told about their own changes
   perform notify_owner('request', format('%s %s a request', coalesce((select name from profiles where id = auth.uid()), 'A teacher'), what),
-    format(E'Request: %s\nAsked by: %s, grade %s, %s\nNow: %s',
-      r.topic, coalesce(r.student_name, '(no name)'), coalesce(r.grade, '?'), coalesce(r.class_teacher, '(no class teacher)'), r.status));
+    format(E'Request: %s\nClass: %s\nNow: %s', r.topic, coalesce(r.class_teacher, '(not given)'), r.status));
 end $$;
 revoke all on function alert_request(requests, text) from public, anon, authenticated;
 
@@ -297,8 +295,6 @@ create table if not exists events (
   kind          text not null check (kind in ('view', 'download')),
   video_id      uuid not null references videos(id) on delete cascade,
   user_id       uuid default auth.uid() references auth.users(id) on delete set null,
-  student_name  text check (char_length(student_name) between 2 and 40),
-  grade         text check (grade ~ '^([1-9]|1[0-3])$'),
   class_teacher text check (char_length(class_teacher) <= 60),
   device        text check (device in ('phone', 'computer')),
   created_at    timestamptz not null default now()
@@ -332,23 +328,16 @@ begin
         (select count(*) from events e where e.user_id = p.id and e.kind = 'download') as own_downloads
       from profiles p left join auth.users u on u.id = p.id
       order by case p.role when 'pending' then 0 when 'super' then 1 when 'teacher' then 2 else 3 end, p.created_at) t),
-    'students', (select coalesce(jsonb_agg(s), '[]') from (
-      select name, grade, class_teacher,
+    -- students' activity by class (no student is identified: only the class teacher they picked)
+    'classes', (select coalesce(jsonb_agg(c), '[]') from (
+      select coalesce(t, '') as class_teacher,
         count(*) filter (where k = 'request') as requests, count(*) filter (where k = 'view') as views,
-        count(*) filter (where k = 'download') as downloads, max(at) as last_seen
-      from (select initcap(student_name) as name, grade, class_teacher, 'request' as k, created_at as at from requests where student_name is not null
+        count(*) filter (where k = 'download') as downloads,
+        count(*) filter (where k in ('view', 'download') and dev = 'phone') as on_phones, max(at) as last_active
+      from (select initcap(class_teacher) as t, 'request' as k, null::text as dev, created_at as at from requests where not hidden
             union all
-            select initcap(student_name), grade, class_teacher, kind, created_at from events where student_name is not null) x
-      group by name, grade, class_teacher order by max(at) desc limit 1000) s),
-    'grades', (select coalesce(jsonb_agg(g), '[]') from (
-      select coalesce(grade, '') as grade,
-        count(distinct lower(name)) filter (where name is not null) as students,
-        count(*) filter (where k = 'request') as requests, count(*) filter (where k = 'view') as views,
-        count(*) filter (where k = 'download') as downloads
-      from (select grade, student_name as name, 'request' as k from requests where student_name is not null
-            union all
-            select grade, student_name, kind from events where user_id is null) x
-      group by coalesce(grade, '') order by nullif(coalesce(grade, ''), '')::int nulls last) g),
+            select initcap(class_teacher), kind, device, created_at from events where user_id is null) x
+      group by coalesce(t, '') order by count(*) desc) c),
     'videos', (select coalesce(jsonb_agg(v), '[]') from (
       select v.id, v.title, sh.name as shelf, su.name as subject, p.name as made_by, v.created_at,
         (select count(*) from events e where e.video_id = v.id and e.kind = 'view') as views,

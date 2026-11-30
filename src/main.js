@@ -17,6 +17,7 @@ import { workedExample } from "./maths.js";
 import { canCreate, isHandheld } from "./device.js";
 import { openStore } from "./store.js";
 import { Shelves, PublishPanel } from "./shelf.js";
+import { Account } from "./account.js";
 
 // the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
 for (const [id, fn] of Object.entries(EXTRA)) if (!BLOCKS[id]) BLOCKS[id] = fn;
@@ -31,11 +32,11 @@ const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"
 window.__app = { log: logLines, exportMP4, Exporter };   // for the export tests (tests/flip_check.py, tests/export_bench.py)
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
-let store, shelves, publish, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
+let store, shelves, publish, account, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
 const handheld = isHandheld();
 const able = canCreate();
-// Videos are made only on the studio page (…/studio), on a computer, by a signed-in teacher. The main page is the
-// shelves, for everyone.
+// Videos are made only on the studio page (…/studio), on a computer, by a signed-in teacher (role teacher or super:
+// src/account.js). The main page is the shelves, for everyone.
 let teacher = false;
 const maker = () => STUDIO && !handheld && teacher;
 const ui = new PlayerUI();
@@ -417,26 +418,61 @@ $("dl").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 });
 
-/* ------------------------------------------------------------------ pages: #/make, #/shelves, #/shelf/<id> */
+/* ------------------------------------------------------------------ pages
+   #/shelves, #/shelf/<id>: everyone · #/make: the studio, signed-in teachers on a computer
+   #/signin, #/signup, #/help: anyone · #/profile: signed in · #/requests: teachers · #/admin: the site owner */
+const ACCOUNT_PAGES = ["signin", "signup", "help", "profile", "requests", "admin"];
 function route() {
   const h = location.hash || "";
-  const m = h.match(/^#\/shelf\/(.+)$/);
-  let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : null;
-  // the studio on a computer, not signed in: only the sign-in form (nothing else loads)
-  const signIn = STUDIO && !handheld && !teacher;
-  $("signinView").hidden = !signIn;
-  if (signIn) { $("makeView").hidden = true; $("shelfView").hidden = true; document.title = "Teacher sign-in · Liberty Shorts"; $("siEmail").focus(); return; }
-  if (!page || (page === "make" && !maker())) page = maker() ? "make" : "shelf";   // home: the maker in the studio, else the shelf
-  const makeOn = page === "make";
-  $("makeView").hidden = !makeOn; $("shelfView").hidden = makeOn;
-  $("navMake").removeAttribute("aria-current"); $("navShelf").removeAttribute("aria-current");
-  $(makeOn ? "navMake" : "navShelf").setAttribute("aria-current", "page");
-  document.title = `${makeOn ? "Make a video" : "Shelves"}${STUDIO ? " · Studio" : ""} · Liberty Shorts`;
-  if (makeOn) { startMaker(); return; }
-  if (page === "shelves") shelves.showList();
+  const m = h.match(/^#\/shelf\/(.+)$/), a = h.match(/^#\/([a-z]+)$/);
+  let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : a && ACCOUNT_PAGES.includes(a[1]) ? a[1] : null;
+  // the studio on a computer without teacher rights: only the account pages (nothing else loads)
+  if (STUDIO && !handheld && !teacher && !["signin", "signup", "help", "profile"].includes(page)) page = account.signedIn ? "profile" : "signin";
+  if (["profile", "requests", "admin"].includes(page) && !account.signedIn) page = "signin";
+  if ((page === "requests" && !account.isTeacher) || (page === "admin" && !account.isSuper)) page = "profile";
+  if ((page === "signin" || page === "signup") && account.signedIn) page = "profile";
+  if (!page || (page === "make" && !maker())) page = maker() ? "make" : "shelf";
+  const acct = ACCOUNT_PAGES.includes(page);
+  $("makeView").hidden = page !== "make"; $("shelfView").hidden = page !== "shelf" && page !== "shelves"; $("accountView").hidden = !acct;
+  const tab = { make: "navMake", shelf: "navShelf", shelves: "navShelf", requests: "navRequests", admin: "navAdmin", profile: "navProfile" }[page];
+  ["navMake", "navShelf", "navRequests", "navAdmin", "navProfile"].forEach((id) => $(id).removeAttribute("aria-current"));
+  if (tab) $(tab).setAttribute("aria-current", "page");
+  $("userMenu").open = false;
+  const title = { make: "Make a video", shelf: "Shelves", shelves: "Shelves", signin: "Teacher sign-in", signup: "Ask for a teacher account",
+    help: "Trouble signing in", profile: "Profile", requests: "Requests", admin: "Admin" }[page];
+  document.title = `${title}${STUDIO ? " · Studio" : ""} · Liberty Shorts`;
+  if (page === "make") { startMaker(); return; }
+  if (acct) account.show(page);
+  else if (page === "shelves") shelves.showList();
   else shelves.showShelf(m ? decodeURIComponent(m[1]) : "pep");
   if (h && h !== "#") $("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
+}
+
+/** The header: the account's name with Profile and Log out, and the tabs this account may use. */
+function showNav() {
+  const p = account.profile, on = account.signedIn;
+  $("navMake").hidden = !maker();
+  $("navShelf").hidden = STUDIO && !handheld && !teacher;
+  $("navRequests").hidden = !account.isTeacher || store.mode !== "shared";
+  $("navAdmin").hidden = !account.isSuper;
+  $("userMenu").hidden = !on;
+  $("footSignin").hidden = on;
+  if (on) {
+    $("userName").textContent = account.displayName;
+    $("userInitial").textContent = (account.displayName[0] || "?").toUpperCase();
+    $("userEmail").textContent = `${p.email || ""}${p.role === "pending" ? " · waiting for approval" : ""}`;
+  }
+  if (account.isSuper) account.adminCount().then((k) => { $("adminBadge").hidden = !k; $("adminBadge").textContent = k; });
+}
+
+/** After signing in or out, or a profile change: who may do what. */
+function accountChanged() {
+  teacher = account.isTeacher;
+  shelves.creator = maker() && able.ok;
+  shelves.signedIn = account.signedIn;
+  showNav();
+  log(account.signedIn ? `signed in (${account.role})` : "signed out");
 }
 
 async function boot() {
@@ -447,64 +483,33 @@ async function boot() {
   store = await openStore(seed);
   window.__app.store = store;
   log(`page: ${STUDIO ? "studio" : "shelves"}; device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
-  if (STUDIO && !handheld) teacher = await store.isTeacher();   // still signed in from before?
-  if (STUDIO) $("navShelf").href = "#/shelves";   // in the studio, the list of all shelves (with New shelf)
-  const showNav = () => {
-    $("navMake").hidden = !maker();
-    $("signOut").hidden = !(teacher && store.mode === "shared");
-    $("changePw").hidden = $("signOut").hidden;
-    $("signOut").title = store.email ? `Signed in as ${store.email}` : "";
-    $("navShelf").hidden = STUDIO && !handheld && !teacher;
+  // a request picked on the main page's Requests list, to make here in the studio
+  const makeThis = (r) => {
+    forShelf = { topic: r.topic, shelf_id: r.shelf_id, subject_id: r.subject_id, request_id: r.request_id || r.id };
+    location.hash = "#/make";
+    $("topic").value = r.topic;
+    $("forRequest").hidden = false;
+    $("forRequest").textContent = "A student asked for this video. When it's ready, add it to the shelf so they can watch it.";
   };
-  showNav();
-  $("signinForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const email = $("siEmail").value, pass = $("siPass").value;
-    $("siErr").textContent = "";
-    if (!email.trim() || !pass) { $("siErr").textContent = "Type your email and password."; return; }
-    $("siGo").disabled = true; $("siGo").textContent = "Signing in…";
-    try {
-      teacher = await store.signIn(email, pass);
-      if (!teacher) { $("siErr").textContent = "That account isn't on the teachers list. Ask the site owner to add it."; return; }
-      $("siPass").value = "";
-      shelves.creator = able.ok; showNav();
-      log(`signed in as a teacher (${store.email})`);
-      location.hash = "#/make"; route();
-    } catch (err) { $("siErr").textContent = errText(err); }
-    finally { $("siGo").disabled = false; $("siGo").textContent = "Sign in"; }
-  });
-  // change password: the current one is checked first; the new one needs 8+ characters and typing twice
-  $("changePw").addEventListener("click", () => {
-    $("pwForm").reset(); $("pwUser").value = store.email; $("pwErr").textContent = "";
-    $("pwForm").hidden = false; $("pwOk").hidden = true;
-    $("pwDlg").showModal(); $("pwCurrent").focus();
-  });
-  $("pwForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const cur = $("pwCurrent").value, next = $("pwNew").value, again = $("pwAgain").value;
-    $("pwErr").textContent = "";
-    if (!cur) { $("pwErr").textContent = "Type your current password."; return; }
-    if (next.length < 8) { $("pwErr").textContent = "The new password needs at least 8 characters."; return; }
-    if (next !== again) { $("pwErr").textContent = "The two new passwords don't match."; return; }
-    if (next === cur) { $("pwErr").textContent = "The new password must be different from the current one."; return; }
-    $("pwGo").disabled = true; $("pwGo").textContent = "Changing…";
-    try { await store.changePassword(cur, next); $("pwForm").hidden = true; $("pwOk").hidden = false; log("password changed"); }
-    catch (err) { $("pwErr").textContent = errText(err); }
-    finally { $("pwGo").disabled = false; $("pwGo").textContent = "Change password"; }
-  });
+  account = new Account(store, { studio: STUDIO, handheld, canMake: () => maker() && able.ok, onChange: accountChanged, onMake: makeThis });
+  window.__app.account = account;
+  await account.load();   // still signed in from before?
+  teacher = account.isTeacher;
+  if (STUDIO) $("navShelf").href = "#/shelves";   // in the studio, the list of all shelves (with New shelf)
   // signing out reloads the page, so the models (if any were loaded) are let go too
   $("signOut").addEventListener("click", async () => { await store.signOut(); location.hash = ""; location.reload(); });
+  // close the account menu when clicking elsewhere
+  document.addEventListener("click", (e) => { if (!$("userMenu").contains(e.target)) $("userMenu").open = false; });
   const suggest = (name) => (pep.subjects.find((s) => s.name.toLowerCase() === name.toLowerCase())?.topics || []).map((t) => t.title);
   shelves = new Shelves(store, { creator: maker() && able.ok, suggest,
-    notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "", onMake: (topic, ctx) => {
-    forShelf = { topic, ...ctx };
-    location.hash = "#/make";
-    $("topic").value = topic;
-    $("forRequest").hidden = false;
-    $("forRequest").textContent = `Someone asked for this video. When it's ready, add it to the shelf so they can watch it.`;
-  } });
+    notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "",
+    onMake: (topic, ctx) => makeThis({ topic, ...ctx }) });
+  shelves.signedIn = account.signedIn;
   publish = new PublishPanel(store);
   window.__app.publish = publish;
+  showNav();
+  const pending = sessionStorage.getItem("ls-make-request");
+  if (pending && maker()) { sessionStorage.removeItem("ls-make-request"); try { makeThis(JSON.parse(pending)); } catch {} }
   // only page addresses (#/...) change the page; in-page links such as the skip link don't
   window.addEventListener("hashchange", () => { if (!location.hash || location.hash.startsWith("#/")) route(); });
   route();

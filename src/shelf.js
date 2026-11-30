@@ -1,8 +1,29 @@
 // Shelves: watch the videos that have been made, ask for ones that aren't there yet, and (on computers that can
 // make videos) add subjects, make requested videos and put new videos on a shelf.
 // Works on every device: nothing here touches the graphics chip.
-import { PAGE, voted, fileUrl, cleanQuery } from "./store.js";
+import { PAGE, fileUrl, cleanQuery } from "./store.js";
 import { checkText, cleanLine } from "./safety.js";
+import { isHandheld } from "./device.js";
+
+/* ------------------------------------------------------------------ which class (students have no accounts)
+   Nothing about the student is collected: no name, no grade. A student picks their class teacher once; this browser
+   remembers it for requests and for counting views and downloads by class. Only signed-in teachers see it. */
+const CLASS = "ls-class";
+export const myClass = () => { try { return JSON.parse(localStorage.getItem(CLASS) || "null"); } catch { return null; } };
+const saveClass = (w) => { try { localStorage.setItem(CLASS, JSON.stringify(w)); } catch {} };
+/** A person's name as typed (a teacher's own, or a class teacher's): letters, spaces, hyphens, apostrophes and dots
+ *  only, and passes the safety rules. "" if fine, else why not. */
+export function nameProblem(n, what = "your name") {
+  if (n.length < 2) return `Type ${what}.`;
+  if (!/^\p{L}[\p{L}\p{M} .'’-]{1,59}$/u.test(n)) return `Type just ${what}, using letters.`;
+  if (!checkText(n, "request").ok) return `Type ${what} the way it's written on the classroom door.`;
+  return "";
+}
+/** The class-teacher field (prefix p keeps the two forms' ids apart). */
+const whoHTML = (p) => `<div class="who-teacher"><label class="field-label" for="${p}Teacher">Your class teacher</label>
+    <select id="${p}Teacher" class="inp"></select>
+    <input id="${p}TeacherOther" class="inp" maxlength="60" placeholder="Your class teacher's name (not your own name)" aria-label="Your class teacher's name" hidden>
+  </div>`;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -16,7 +37,51 @@ export class Shelves {
   constructor(store, { creator, suggest = () => [], onMake = () => {}, notice = "" }) {
     Object.assign(this, { store, creator, suggest, onMake, notice });
     this.cache = { shelves: null };
+    this.signedIn = false;   // set by main.js: a signed-in teacher is counted by their account, never asked who they are
+    $("fWho").innerHTML = whoHTML("f");
+    $("whoFields").innerHTML = whoHTML("w");
     this.bindDialogs();
+  }
+
+  /* ------------------------------------------------------------------ class teacher */
+  async teachers() { return (this.cache.teachers ||= await this.store.classTeachers()); }
+  /** Fill one form's field from what this browser remembers. */
+  async fillWho(p) {
+    const w = myClass() || {}, list = await this.teachers(), sel = $(`${p}Teacher`), other = $(`${p}TeacherOther`);
+    sel.innerHTML = `<option value="">Pick your teacher…</option>${list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}
+      <option value="other">My teacher isn't on the list</option>`;
+    const known = w.teacher_id && list.some((t) => t.id === w.teacher_id);
+    sel.value = known ? w.teacher_id : w.teacher ? "other" : "";
+    sel.hidden = !list.length;                        // no teachers listed yet: just type the name
+    other.value = known ? "" : w.teacher || "";
+    other.hidden = list.length && sel.value !== "other";
+    sel.onchange = () => { other.hidden = sel.value !== "other"; if (!other.hidden) other.focus(); };
+  }
+  /** Read one form's field: {who: {teacher, teacher_id}} or {error, field}. */
+  readWho(p) {
+    const sel = $(`${p}Teacher`);
+    const listed = !sel.hidden && sel.value && sel.value !== "other";
+    if (!listed && !sel.hidden && !sel.value) return { error: "Pick your class teacher.", field: `${p}Teacher` };
+    const teacher = listed ? sel.selectedOptions[0].textContent : cleanLine($(`${p}TeacherOther`).value, 60);
+    const bad = !listed && nameProblem(teacher, "your class teacher's name");
+    if (bad) return { error: bad, field: `${p}TeacherOther` };
+    return { who: { teacher, teacher_id: listed ? sel.value : null } };
+  }
+  /** Before the first video on this device: which class? (Skip is fine.) Resolves when the box closes. */
+  askWho() {
+    const d = $("whoDlg");
+    $("whoErr").textContent = "";
+    this.fillWho("w").catch(() => {});
+    d.showModal();
+    return new Promise((ok) => d.addEventListener("close", ok, { once: true }));
+  }
+  /** What a view or download is counted under: the class (if picked) and phone or computer. */
+  who() { return { ...(myClass() || {}), device: isHandheld() ? "phone" : "computer" }; }
+  showWatchingAs() {
+    const w = myClass();
+    $("watchAs").hidden = this.signedIn;
+    $("watchAsText").textContent = w ? `Class: ${w.teacher}.` : "";
+    $("watchAsBtn").textContent = w ? "Change" : "Pick your class";
   }
 
   async shelves(force) { if (force || !this.cache.shelves) this.cache.shelves = await this.store.shelves(); return this.cache.shelves; }
@@ -49,7 +114,8 @@ export class Shelves {
     try {
       const shelf = (await this.shelves()).find((s) => s.id === id) || (await this.shelves(true)).find((s) => s.id === id);
       if (!shelf) { root.innerHTML = `<p class="loading">That shelf isn't here any more. <a href="#/shelves">See all shelves</a></p>`; return; }
-      const [subjects, requests] = await Promise.all([this.store.subjects(id), this.store.requests(id)]);
+      // requests are private to teachers now (the Requests page), so the shelf doesn't list them
+      const subjects = await this.store.subjects(id), requests = [];
       // search, subject filter and sort are kept while you stay on the same shelf
       if (!this.view || this.view.shelf !== id) this.view = { shelf: id, q: "", subject: null, sort: "new" };
       this.shelf = shelf; this.subjects = subjects; this.requests = requests;
@@ -135,16 +201,11 @@ export class Shelves {
 
   requestsHTML(s) {
     const q = cleanQuery(this.view && this.view.q).toLowerCase();
+    // requests are private to teachers now (the Requests page), so the shelf never lists them
     const rs = this.requests.filter((r) => r.subject_id === s.id && (!q || r.topic.toLowerCase().includes(q)));
     if (!rs.length) return "";
     return `<div class="asked"><h3>Asked for, not made yet</h3><ul>${rs.map((r) => `
-      <li><span class="asked-topic">${esc(r.topic)}</span>
-        <button type="button" class="metoo ${voted(r.id) ? "on" : ""}" data-vote="${r.id}" ${voted(r.id) ? "disabled" : ""}
-          aria-label="${voted(r.id) ? "You asked for this" : "Me too"}: ${r.votes} ${r.votes === 1 ? "person wants" : "people want"} this">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.2C1.1 8.6 3.2 5 6.6 5c2 0 3.6 1.1 4.4 2.6h2C13.8 6.1 15.4 5 17.4 5c3.4 0 5.5 3.6 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg>
-          <b>${r.votes}</b><span>${voted(r.id) ? "Asked" : "Me too"}</span></button>
-        ${this.creator ? `<button type="button" class="btn small primary" data-make="${r.id}">Make it</button>` : ""}
-      </li>`).join("")}</ul></div>`;
+      <li><span class="asked-topic">${esc(r.topic)}</span></li>`).join("")}</ul></div>`;
   }
 
   /** The next 3 videos of a subject (the first call shows the first 3). */
@@ -180,12 +241,17 @@ export class Shelves {
 
   /* ------------------------------------------------------------------ watching */
   async watch(v) {
+    // the first video on this device: ask which class (once; Skip is remembered until the tab closes)
+    if (!this.signedIn && !myClass() && !sessionStorage.getItem("ls-who-skip") && this.store.mode === "shared") await this.askWho();
     const d = $("watchDlg"), src = await fileUrl(this.store, v.file);
     $("watchTitle").textContent = v.title;
     const vid = $("watchVideo");
     vid.src = src; vid.poster = await fileUrl(this.store, v.thumb);
     const a = $("watchDl"); a.href = src; a.download = `${v.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson"}.mp4`;
+    a.onclick = () => this.store.track("download", v.id, this.who());
+    this.showWatchingAs();
     d.showModal();
+    this.store.track("view", v.id, this.who());
     vid.play().catch(() => {});
   }
 
@@ -196,6 +262,7 @@ export class Shelves {
     $("formErr").textContent = ""; $("formOk").hidden = true; f.hidden = false;
     const subSel = $("fSubject"), list = $("fIdeas");
     $("fSubjectRow").hidden = kind !== "request";
+    $("fWho").hidden = kind !== "request";
     $("fDescRow").hidden = kind !== "shelf";
     $("fDesc").value = "";
     $("fText").value = text;
@@ -203,7 +270,8 @@ export class Shelves {
       $("formTitle").textContent = `Ask for a video on the ${this.shelf.name} shelf`;
       $("fTextLabel").textContent = "What should the video teach?";
       $("fText").placeholder = "For example: how to find the mean";
-      $("fNote").textContent = "Just the topic. Please don't type your name or anything about you. Requests can be seen by everyone.";
+      $("fNote").textContent = "Just the topic and your class teacher. Please don't type your own name or anything about you.";
+      this.fillWho("f").catch(() => {});
       subSel.innerHTML = this.subjects.map((s) => `<option value="${s.id}" ${s.id === subjectId ? "selected" : ""}>${esc(s.name)}</option>`).join("");
       const ideas = () => {
         const sub = this.subjects.find((s) => s.id === subSel.value);
@@ -240,14 +308,20 @@ export class Shelves {
       const c = checkText(t, k);
       if (!c.ok) { err.textContent = c.reason; return; }
     }
+    let who = null;
+    if (kind === "request") {
+      const w = this.readWho("f");
+      if (w.error) { err.textContent = w.error; $(w.field).focus(); return; }
+      who = w.who;
+    }
     $("fSubmit").disabled = true;
     try {
       if (kind === "request") {
-        const r = await this.store.createRequest({ shelf_id: this.shelf.id, subject_id: $("fSubject").value, topic: text });
+        await this.store.createRequest({ shelf_id: this.shelf.id, subject_id: $("fSubject").value, topic: text,
+          class_teacher: who.teacher, class_teacher_id: who.teacher_id });
+        saveClass(who);
         f.hidden = true; $("formOk").hidden = false;
-        $("formOkText").textContent = r.existing ? `Someone already asked for “${r.topic}”. We added your vote, so it moves up the list.`
-          : `Thanks! “${text}” is on the list. When someone makes it, it will appear on the shelf.`;
-        this.showShelf(this.shelf.id);
+        $("formOkText").textContent = `Thanks! Your teachers can see your request for “${text}”. When the video is made, it will appear on the shelf.`;
       } else if (kind === "subject") {
         if (this.subjects.some((s) => s.name.toLowerCase() === text.toLowerCase())) { err.textContent = "That subject is already on this shelf."; return; }
         await this.store.createSubject(this.shelf.id, text);
@@ -273,16 +347,16 @@ export class Shelves {
       if (b.dataset.more) this.loadMore(b.dataset.more);
       else if (b.dataset.ask) this.openForm("request", b.dataset.ask);
       else if (b.dataset.askq) this.openForm("request", this.view.subject || undefined, b.dataset.askq);
-      else if (b.dataset.vote) {
-        b.disabled = true;
-        try { await this.store.vote(b.dataset.vote); const r = this.requests.find((x) => x.id === b.dataset.vote); r.votes++;
-          b.classList.add("on"); b.querySelector("b").textContent = r.votes; b.querySelector("span").textContent = "Asked"; }
-        catch { b.disabled = false; }
-      } else if (b.dataset.make) {
-        const r = this.requests.find((x) => x.id === b.dataset.make);
-        if (r) this.onMake(r.topic, { shelf_id: r.shelf_id, subject_id: r.subject_id, request_id: r.id });
-      }
     });
+    // which class: Save remembers it on this device; Skip asks again next time the tab is opened
+    $("whoForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const w = this.readWho("w");
+      if (w.error) { $("whoErr").textContent = w.error; $(w.field).focus(); return; }
+      saveClass(w.who); $("whoDlg").close(); this.showWatchingAs();
+    });
+    $("whoSkip").addEventListener("click", () => { sessionStorage.setItem("ls-who-skip", "1"); $("whoDlg").close(); });
+    $("watchAsBtn").addEventListener("click", () => this.askWho());
   }
 
   localNote() {
@@ -350,7 +424,8 @@ export class PublishPanel {
     if (!c.ok) { err.textContent = c.reason; return; }
     $("pubGo").disabled = true;
     try {
-      const thumb = await thumbnail(this.video.blob);
+      // the clean title-card picture made with the video; a frame of the MP4 only if that's missing
+      const thumb = this.video.thumb || await thumbnail(this.video.blob);
       const shelf_id = $("pubShelf").value, subject_id = $("pubSubject").value;
       await this.store.publish({ shelf_id, subject_id, title, topic: this.lesson.topic, blob: this.video.blob, thumb,
         seconds: this.video.seconds, request_id: this.ctx.shelf_id === shelf_id ? this.ctx.request_id : null },

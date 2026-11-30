@@ -5,7 +5,8 @@
 //                for one computer (and for testing).
 // Rows: shelves {id, name, description, sort} · subjects {id, shelf_id, name, sort}
 //       videos {id, shelf_id, subject_id, title, topic, file, thumb, seconds, bytes, created_at}
-//       requests {id, shelf_id, subject_id, topic, votes, status, video_id, created_at}
+//       requests {id, shelf_id, subject_id, topic, class_teacher, status, created_at}: private to
+//                teachers (supabase/accounts.sql). Anyone can send one; only signed-in teachers can read them.
 // Hidden rows (the teacher's "remove" switch in the Supabase table editor) never reach the page.
 
 import { asset } from "./paths.js";
@@ -21,14 +22,9 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toStr
 export const slug = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "shelf";
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
-/* ------------------------------------------------------------------ requests this browser has voted for */
-const VOTED = "ls-voted";
-export const voted = (id) => (JSON.parse(localStorage.getItem(VOTED) || "[]")).includes(id);
-const markVoted = (id) => { const v = JSON.parse(localStorage.getItem(VOTED) || "[]"); if (!v.includes(id)) v.push(id); localStorage.setItem(VOTED, JSON.stringify(v.slice(-500))); };
-
 /* ================================================================== shared (Supabase) */
 const SESSION = "ls-teacher-session";
-const DENIED = "Only teachers who are signed in can do this. Sign in again in the studio.";
+const DENIED = "Only teachers who are signed in can do this. Sign in again.";
 
 class SharedStore {
   constructor({ supabaseUrl, supabaseAnonKey, bucket = "shelf" }) {
@@ -50,9 +46,16 @@ class SharedStore {
       if (again.ok) return again.json();
     }
     if (r.status === 401 || r.status === 403) throw new Error(DENIED);
-    if (!r.ok) throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
-    return r.status === 204 ? null : r.json();
+    if (!r.ok) {
+      // a message from the database's own checks (raise exception '...') is written for people: show it
+      const j = await r.json().catch(() => ({}));
+      if (j && j.code === "P0001" && j.message) throw new Error(j.message);
+      throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
+    }
+    const t = await r.text();
+    return t ? JSON.parse(t) : null;
   }
+  rpc(name, body = {}) { return this.rest(`rpc/${name}`, { method: "POST", body }); }
 
   /* ---------------------------------------------------------------- teacher sign-in (Supabase Auth)
      Email and password. The site owner makes each teacher's account in the Supabase dashboard and adds the email to
@@ -73,13 +76,30 @@ class SharedStore {
     this.saveSession({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000,
       email: (j.user && j.user.email) || this.email });
   }
-  /** Signs in; returns true if the account is on the teachers list. */
+  /** Signs in; returns the account ({role: pending | teacher | super | removed, name, email, ...}). */
   async signIn(email, password) {
     this.keep(await this.auth("token?grant_type=password", { email: String(email).trim(), password }));
-    if (await this.isTeacher()) return true;
-    await this.signOut();
-    return false;
+    return this.me(true);
   }
+  /** Asks for a teacher account. It can sign in straight away but does nothing until the site owner approves it. */
+  async signUp({ email, password, name, classes }) {
+    const j = await this.auth("signup", { email: String(email).trim(), password, data: { name, classes } });
+    if (!j.access_token) return { confirm: true };   // the project still asks new accounts to confirm their email
+    this.keep(j);
+    return this.me(true);
+  }
+  /** The signed-in account (cached), or null. Before accounts.sql has run, the old teachers list decides. */
+  async me(force) {
+    if (!this.session) return (this.profile = null);
+    if (this.profile && !force) return this.profile;
+    try { this.profile = await this.rpc("my_profile"); }
+    catch (e) {
+      if (e.message === DENIED) { this.saveSession(null); return (this.profile = null); }
+      this.profile = { email: this.email, name: "", role: (await this.isTeacher()) ? "teacher" : "pending" };
+    }
+    return this.profile;
+  }
+  async updateProfile(name, classes) { await this.rpc("update_my_profile", { new_name: name, new_classes: classes }); return this.me(true); }
   /** A sign-in token lasts an hour: renew it shortly before it runs out (sign out if that fails). */
   async fresh() {
     const s = this.session;
@@ -88,7 +108,7 @@ class SharedStore {
   }
   async isTeacher() {
     if (!this.session) return false;
-    try { return (await this.rest("rpc/is_teacher", { method: "POST", body: {} })) === true; } catch { return false; }
+    try { return (await this.rpc("is_teacher")) === true; } catch { return false; }
   }
   /**
    * A teacher swaps their password (the site owner sets the first one). The current password is checked first by
@@ -112,7 +132,7 @@ class SharedStore {
 
   async signOut() {
     const s = this.session;
-    this.saveSession(null);
+    this.saveSession(null); this.profile = null;
     if (s) fetch(`${this.url}/auth/v1/logout`, { method: "POST", headers: { apikey: this.key, Authorization: `Bearer ${s.access_token}` } }).catch(() => {});
   }
   shelves() { return this.rest("shelves?select=id,name,description,sort&order=sort.asc,created_at.asc"); }
@@ -131,16 +151,35 @@ class SharedStore {
     const rows = await this.rest(`videos?select=*&subject_id=eq.${subjectId}${find}&order=${ORDER[sort] || ORDER.new}&limit=${PAGE + 1}&offset=${offset}`);
     return { items: rows.slice(0, PAGE), more: rows.length > PAGE };
   }
-  requests(shelfId) { return this.rest(`requests?select=*&shelf_id=eq.${encodeURIComponent(shelfId)}&status=eq.open&order=votes.desc,created_at.asc&limit=200`); }
-  async createRequest({ shelf_id, subject_id, topic }) {
-    const open = await this.requests(shelf_id);
-    const dup = open.find((r) => r.subject_id === subject_id && same(r.topic, topic));
-    if (dup) { await this.vote(dup.id); return { ...dup, votes: dup.votes + 1, existing: true }; }
-    const [row] = await this.rest("requests", { method: "POST", body: { shelf_id, subject_id, topic }, prefer: "return=representation" });
-    markVoted(row.id);
+  /** Ask for a video. Anyone can; the row can't be read back (only teachers read requests). */
+  async createRequest({ shelf_id, subject_id, topic, class_teacher, class_teacher_id }) {
+    const row = { id: uid(), shelf_id, subject_id, topic, class_teacher, class_teacher_id: class_teacher_id || null };
+    await this.rest("requests", { method: "POST", body: row, prefer: "return=minimal" });
     return row;
   }
-  async vote(id) { if (voted(id)) return; await this.rest("rpc/vote_request", { method: "POST", body: { rid: id } }); markVoted(id); }
+  /** Teachers a student can pick as their class teacher: [{id, name}]. */
+  classTeachers() { return this.rpc("class_teachers").catch(() => []); }
+  /** Every request, with its shelf, subject and who handled it (teachers only). */
+  teacherRequests() { return this.rpc("teacher_requests"); }
+  setRequestStatus(id, status) { return this.rpc("set_request_status", { rid: id, new_status: status }); }
+  /** One view or download of a shelf video. Best effort: counting must never get in the way of watching. */
+  track(kind, video_id, who = {}) {
+    const body = { kind, video_id, device: who.device || null };
+    // a signed-in teacher is counted by their account; a student only by the class teacher they picked (if any)
+    if (!this.session && who.teacher) body.class_teacher = who.teacher;
+    this.rest("events", { method: "POST", body, prefer: "return=minimal" }).catch(() => {});
+  }
+  /** "Trouble signing in?": goes to the site owner. */
+  help({ email, name, problem, details }) {
+    return this.rest("help_requests", { method: "POST", prefer: "return=minimal",
+      body: { email: String(email).trim().toLowerCase(), name, problem, details: details || null } });
+  }
+  /* the site owner's admin page */
+  adminOverview() { return this.rpc("admin_overview"); }
+  adminSetRole(id, role) { return this.rpc("admin_set_role", { target: id, new_role: role }); }
+  adminSetPassword(email, password) { return this.rpc("admin_set_password", { target_email: email, temp_password: password }); }
+  adminResolveHelp(id) { return this.rpc("admin_resolve_help", { hid: id }); }
+  adminSeen() { return this.rpc("admin_alerts_seen"); }
   async upload(path, blob, type) {
     await this.fresh();
     const r = await fetch(`${this.url}/storage/v1/object/${this.bucket}/${path}`, {
@@ -170,9 +209,14 @@ class LocalStore {
   constructor(seed) { this.mode = "local"; this.seed = seed; this.urls = new Map(); }
   // this browser only: no accounts, the person at the computer is the teacher
   get email() { return ""; }
-  async signIn() { return true; }
+  async signIn() { return this.me(); }
+  async me() { return { name: "This computer", email: "", role: "teacher", local: true }; }
   async isTeacher() { return true; }
   async signOut() {}
+  async signUp() { throw new Error("Accounts need the shared shelf (shelf-config.json)."); }
+  async help() { throw new Error("This needs the shared shelf (shelf-config.json)."); }
+  async classTeachers() { return []; }
+  track() {}
   db() {
     return (this._db ||= new Promise((ok, no) => {
       const q = indexedDB.open("liberty-shelf", 1);
@@ -215,23 +259,20 @@ class LocalStore {
       (!term || `${v.title} ${v.topic || ""}`.toLowerCase().includes(term))).sort(by);
     return { items: rows.slice(offset, offset + PAGE), more: rows.length > offset + PAGE };
   }
-  async requests(shelfId) {
+  async createRequest(req) {
     await this.db();
-    return (await this.all("requests")).filter((r) => r.shelf_id === shelfId && r.status === "open")
-      .sort((a, b) => b.votes - a.votes || a.created_at.localeCompare(b.created_at));
+    return this.put("requests", { id: uid(), ...req, votes: 1, status: "open", video_id: null, created_at: new Date().toISOString() });
   }
-  async createRequest({ shelf_id, subject_id, topic }) {
-    const dup = (await this.requests(shelf_id)).find((r) => r.subject_id === subject_id && same(r.topic, topic));
-    if (dup) { await this.vote(dup.id); return { ...dup, existing: true }; }
-    const row = await this.put("requests", { id: uid(), shelf_id, subject_id, topic, votes: 1, status: "open", video_id: null, created_at: new Date().toISOString() });
-    markVoted(row.id);
-    return row;
+  async teacherRequests() {
+    await this.db();
+    const [rs, shelves, subjects] = await Promise.all([this.all("requests"), this.all("shelves"), this.all("subjects")]);
+    const name = (list, id) => (list.find((x) => x.id === id) || {}).name || "";
+    return rs.map((r) => ({ ...r, shelf: name(shelves, r.shelf_id), subject: name(subjects, r.subject_id), mine: false }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
-  async vote(id) {
-    if (voted(id)) return;
+  async setRequestStatus(id, status) {
     const r = (await this.all("requests")).find((x) => x.id === id);
-    if (r) await this.put("requests", { ...r, votes: r.votes + 1 });
-    markVoted(id);
+    if (r) await this.put("requests", { ...r, status, handled_at: status === "open" ? null : new Date().toISOString() });
   }
   async publish({ shelf_id, subject_id, title, topic, blob, thumb, seconds, request_id }, onStep = () => {}) {
     const id = uid();

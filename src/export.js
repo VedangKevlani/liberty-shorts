@@ -163,8 +163,35 @@ export class Exporter {
       }
     }
     this.start = end;
+    if (!this.thumb) this.thumb = this.snapshot(root, tl, scene.duration);   // the first scene is the title card
+    await this.thumb;
     root.remove();   // its frames are encoded; free the copy
     this.stats.renderMs += performance.now() - tr;
+  }
+
+  /**
+   * The shelf picture: the title card once it has fully appeared (just before the scene ends), without the caption
+   * layer. A frame taken from the video itself caught the title mid fade-in with a caption across it.
+   */
+  async snapshot(root, tl, duration) {
+    try {
+      tl.seek(Math.max(0, duration - 0.35) * 1000);
+      hideBackFaces(root);
+      const caps = root.querySelectorAll(".caps-layer");
+      caps.forEach((c) => { c.style.display = "none"; });
+      const body = this.ser.serializeToString(root);
+      caps.forEach((c) => { c.style.display = ""; });
+      const img = new Image();
+      img.src = this.head + encodeURIComponent(body) + this.tail;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = 640; c.height = 360;
+      const g = c.getContext("2d");
+      g.fillStyle = "#F2F3EF"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      this.last = null;   // the main canvas wasn't touched, but redraw the next frame to be safe
+      return await new Promise((ok) => c.toBlob((b) => ok(b), "image/jpeg", 0.85));
+    } catch { return null; }   // no picture: the shelf falls back to a frame of the video
   }
 
   /** Give up (the lesson failed): free the hidden scene copies and the encoder. */
@@ -197,7 +224,8 @@ export class Exporter {
     this.host.remove();
     this.onProgress && this.onProgress(1);
     const blob = new Blob([this.target.buffer], { type: "video/mp4" });
-    return { blob, seconds: total, frames: this.stats.frames, parts: { seek: Math.round(this.stats.seekMs), draw: Math.round(this.stats.drawMs), encode: Math.round(this.stats.encMs) }, drawn: this.stats.drawn, renderMs: Math.round(this.stats.renderMs),
+    const thumb = this.thumb ? await this.thumb : null;
+    return { blob, thumb, seconds: total, frames: this.stats.frames, parts: { seek: Math.round(this.stats.seekMs), draw: Math.round(this.stats.drawMs), encode: Math.round(this.stats.encMs) }, drawn: this.stats.drawn, renderMs: Math.round(this.stats.renderMs),
              ms: Math.round(performance.now() - this.t0), video: this.vcfg.codec, audio: this.acfg && this.acfg.cfg.codec };
   }
 }
