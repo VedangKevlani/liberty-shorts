@@ -77,90 +77,127 @@ function hideBackFaces(root) {
   }
 }
 
-export async function exportMP4(lesson, { onProgress, fps = 30 } = {}) {
-  const t0 = performance.now();
-  const css = await sceneCSS();
-  const vcfg = await pickVideoConfig();
-  const acfg = await pickAudioConfig();
+/**
+ * Makes the MP4 one scene at a time, so it can run while later scenes are still being voiced:
+ *   const x = new Exporter(); await x.add(scene) for each scene in order; const video = await x.finish();
+ * Speed-ups: the stylesheet (with its inlined fonts, ~125 KB) is URL-encoded once, not on every frame; and a frame
+ * whose drawing hasn't changed since the last one (most of a scene between animations) reuses the canvas as it is.
+ */
+export class Exporter {
+  // plain: both speed-ups off (only for tests/export_bench.py, to measure them)
+  constructor({ fps = 30, onProgress, plain = false } = {}) {
+    this.fps = fps; this.onProgress = onProgress; this.plain = plain;
+    this.t0 = performance.now(); this.start = 0; this.f = 0; this.scenes = [];
+    this.stats = { frames: 0, drawn: 0, renderMs: 0, seekMs: 0, drawMs: 0, encMs: 0 };
+    this.ready = this.init();
+  }
 
-  // hidden copies of the scenes
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:-${W + 50}px;top:0;width:${W}px;height:${H}px;overflow:hidden;pointer-events:none`;
-  document.body.appendChild(host);
-  let start = 0;
-  const parts = lesson.scenes.map((s) => {
+  async init() {
+    const css = await sceneCSS();
+    this.vcfg = await pickVideoConfig();
+    this.acfg = await pickAudioConfig();
+    this.host = document.createElement("div");
+    this.host.style.cssText = `position:fixed;left:-${W + 50}px;top:0;width:${W}px;height:${H}px;overflow:hidden;pointer-events:none`;
+    document.body.appendChild(this.host);
+    this.target = new ArrayBufferTarget();
+    this.muxer = new Muxer({
+      target: this.target, fastStart: "in-memory",
+      video: { codec: "avc", width: W, height: H, frameRate: this.fps },
+      audio: this.acfg ? { codec: this.acfg.mux, sampleRate: 48000, numberOfChannels: 1 } : undefined,
+    });
+    this.encErr = null;
+    this.venc = new VideoEncoder({ output: (c, m) => this.muxer.addVideoChunk(c, m), error: (e) => { this.encErr = e; } });
+    this.venc.configure(this.vcfg);
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = W; this.canvas.height = H;
+    this.g = this.canvas.getContext("2d");
+    // a data: URL (not a blob: URL) keeps the canvas untainted in Chromium, so VideoFrame can read it
+    this.rawHead = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;position:relative;overflow:hidden"><style>${css}</style>`;
+    this.rawTail = `</div></foreignObject></svg>`;
+    this.head = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(this.rawHead);
+    this.tail = encodeURIComponent(this.rawTail);
+    this.ser = new XMLSerializer();
+    this.last = null;
+  }
+
+  /** Render one scene's frames (scenes must be added in order). `expected`: total seconds, for the progress bar. */
+  async add(scene, expected) {
+    await this.ready;
+    const tr = performance.now();
     const root = document.createElement("div");
     root.className = "scene-root on";
-    host.appendChild(root);
-    const built = buildBlock(s.input, root);
-    const p = { root, tl: built.tl, start, end: start + s.duration };
-    start += s.duration;
-    return p;
-  });
-  const total = start;
-  const frames = Math.ceil(total * fps);
-
-  const target = new ArrayBufferTarget();
-  const muxer = new Muxer({
-    target, fastStart: "in-memory",
-    video: { codec: "avc", width: W, height: H, frameRate: fps },
-    audio: acfg ? { codec: acfg.mux, sampleRate: 48000, numberOfChannels: 1 } : undefined,
-  });
-  let encErr = null;
-  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { encErr = e; } });
-  venc.configure(vcfg);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = W; canvas.height = H;
-  const g = canvas.getContext("2d");
-  const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;position:relative;overflow:hidden"><style>${css}</style>`;
-  const tail = `</div></foreignObject></svg>`;
-  const ser = new XMLSerializer();
-
-  for (let f = 0; f < frames; f++) {
-    if (encErr) throw encErr;
-    const t = f / fps;
-    let p = parts.findIndex((x) => t < x.end);
-    if (p < 0) p = parts.length - 1;
-    const part = parts[p];
-    part.tl.seek(Math.max(0, Math.min(t - part.start, part.end - part.start - 0.001)) * 1000);
-    hideBackFaces(part.root);
-    const svg = head + ser.serializeToString(part.root) + tail;
-    // a data: URL (not a blob: URL) keeps the canvas untainted in Chromium, so VideoFrame can read it
-    const img = new Image();
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    await img.decode();
-    g.fillStyle = "#F2F3EF";
-    g.fillRect(0, 0, W, H);
-    g.drawImage(img, 0, 0);
-    const vf = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
-    venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
-    vf.close();
-    if (venc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
-    if (f % 15 === 0) {
-      onProgress && onProgress(f / frames * 0.95);
-      await new Promise((r) => setTimeout(r, 0));   // let the page breathe (the live player keeps running)
+    this.host.appendChild(root);
+    const { tl } = buildBlock(scene.input, root);
+    const begin = this.start, end = begin + scene.duration, fps = this.fps;
+    this.scenes.push(scene);
+    for (; this.f / fps < end; this.f++) {
+      if (this.encErr) throw this.encErr;
+      const t = this.f / fps;
+      let q = performance.now();
+      tl.seek(Math.max(0, Math.min(t - begin, scene.duration - 0.001)) * 1000);
+      hideBackFaces(root);
+      const body = this.ser.serializeToString(root);
+      this.stats.seekMs += performance.now() - q; q = performance.now();
+      if (this.plain || body !== this.last) {           // unchanged since the last frame: the canvas already shows it
+        const img = new Image();
+        img.src = this.plain
+          ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(this.rawHead + body + this.rawTail)   // the old way
+          : this.head + encodeURIComponent(body) + this.tail;
+        await img.decode();
+        this.g.fillStyle = "#F2F3EF";
+        this.g.fillRect(0, 0, W, H);
+        this.g.drawImage(img, 0, 0);
+        this.last = body; this.stats.drawn++;
+      }
+      this.stats.drawMs += performance.now() - q; q = performance.now();
+      const vf = new VideoFrame(this.canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
+      this.venc.encode(vf, { keyFrame: this.f % (fps * 2) === 0 });
+      vf.close();
+      this.stats.frames++;
+      this.stats.encMs += performance.now() - q;
+      if (this.venc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
+      if (this.f % 15 === 0) {
+        this.onProgress && expected && this.onProgress(Math.min(0.95, (t / expected) * 0.95));
+        await new Promise((r) => setTimeout(r, 0));   // let the page breathe (the live player keeps running)
+      }
     }
+    this.start = end;
+    root.remove();   // its frames are encoded; free the copy
+    this.stats.renderMs += performance.now() - tr;
   }
-  await venc.flush();
 
-  if (acfg) {
-    const mixed = await mixAudio(lesson.scenes, total);
-    const data = mixed.getChannelData(0);
-    const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { encErr = e; } });
-    aenc.configure(acfg.cfg);
-    const N = 4800;
-    for (let i = 0; i < data.length; i += N) {
-      const chunk = data.subarray(i, Math.min(i + N, data.length));
-      aenc.encode(new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: chunk.length, numberOfChannels: 1,
-                                  timestamp: Math.round((i / 48000) * 1e6), data: chunk }));
+  /** Encode the soundtrack and close the file. */
+  async finish() {
+    await this.ready;
+    await this.venc.flush();
+    const total = this.start;
+    if (this.acfg) {
+      const mixed = await mixAudio(this.scenes, total);
+      const data = mixed.getChannelData(0);
+      const aenc = new AudioEncoder({ output: (c, m) => this.muxer.addAudioChunk(c, m), error: (e) => { this.encErr = e; } });
+      aenc.configure(this.acfg.cfg);
+      const N = 4800;
+      for (let i = 0; i < data.length; i += N) {
+        const chunk = data.subarray(i, Math.min(i + N, data.length));
+        aenc.encode(new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: chunk.length, numberOfChannels: 1,
+                                    timestamp: Math.round((i / 48000) * 1e6), data: chunk }));
+      }
+      await aenc.flush();
     }
-    await aenc.flush();
+    if (this.encErr) throw this.encErr;
+    this.muxer.finalize();
+    this.host.remove();
+    this.onProgress && this.onProgress(1);
+    const blob = new Blob([this.target.buffer], { type: "video/mp4" });
+    return { blob, seconds: total, frames: this.stats.frames, parts: { seek: Math.round(this.stats.seekMs), draw: Math.round(this.stats.drawMs), encode: Math.round(this.stats.encMs) }, drawn: this.stats.drawn, renderMs: Math.round(this.stats.renderMs),
+             ms: Math.round(performance.now() - this.t0), video: this.vcfg.codec, audio: this.acfg && this.acfg.cfg.codec };
   }
-  if (encErr) throw encErr;
-  muxer.finalize();
-  host.remove();
-  onProgress && onProgress(1);
-  const blob = new Blob([target.buffer], { type: "video/mp4" });
-  return { blob, seconds: total, frames, ms: Math.round(performance.now() - t0), video: vcfg.codec, audio: acfg && acfg.cfg.codec };
+}
+
+/** The whole lesson at once (used by tests). */
+export async function exportMP4(lesson, { onProgress, fps = 30, plain = false } = {}) {
+  const x = new Exporter({ fps, onProgress, plain });
+  const total = lesson.scenes.reduce((a, s) => a + s.duration, 0);
+  for (const s of lesson.scenes) await x.add(s, total);
+  return x.finish();
 }

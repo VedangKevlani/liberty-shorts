@@ -56,6 +56,7 @@ function renderReadiness() {
   $("go").disabled = !done || busy;
   $("hear").disabled = !progress.voiceDone;
   $("go").querySelector(".go-label").textContent = done ? (busy ? "Making…" : "Make my video") : "Getting ready…";
+  document.querySelectorAll(".panel-make").forEach((b) => { b.disabled = !done || busy; b.textContent = $("go").querySelector(".go-label").textContent; });
 }
 
 // The maker starts (and downloads/loads the models) only when the student opens it, on a computer that can make videos.
@@ -175,6 +176,11 @@ function setupHow() {
   const save = () => store$.set("ls-draft", JSON.stringify({ ...Object.fromEntries(fields.map((id) => [id, $(id).value])), terms: terms.map((e) => e.value) }));
   [...fields.map((id) => $(id)), ...terms].forEach((el) => el.addEventListener("input", save));
   $("ownPanel").addEventListener("submit", (e) => e.preventDefault());
+  // a second "Make my video" under the form and the notes box: same as the one beside the topic box
+  document.querySelectorAll(".panel-make").forEach((b) => b.addEventListener("click", () => {
+    if (!$("topic").value.trim()) { $("topic").focus(); $("topic").scrollIntoView({ behavior: "smooth", block: "center" }); showTopicProblem("Type the topic in the box at the top first.", "The topic is missing."); return; }
+    $("ask").requestSubmit();
+  }));
   show(); maths();
 }
 
@@ -292,7 +298,7 @@ async function make(topic) {
     } });
     const slug = (lesson.outline.title || topic).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson";
     lastVideo = { ...v, name: slug };
-    window.__app.video = { ms: v.ms, size: v.blob.size, seconds: v.seconds, video: v.video, audio: v.audio };
+    window.__app.video = { ms: v.ms, size: v.blob.size, seconds: v.seconds, video: v.video, audio: v.audio, frames: v.frames, drawn: v.drawn, renderMs: v.renderMs };
     log(`MP4 ready: ${(v.blob.size / 1e6).toFixed(1)} MB, ${v.seconds.toFixed(1)} s of video, made in ${(v.ms / 1000).toFixed(1)} s (${v.video}, ${v.audio})`);
     log(`video ready ${((performance.now() - t0) / 1000).toFixed(1)} s after pressing the button`);
     $("dl").disabled = false; $("dlLabel").textContent = `Download video · ${(v.blob.size / 1e6).toFixed(1)} MB`;
@@ -337,7 +343,7 @@ function showTopicProblem(text, heading = "Let's try another topic.") {
   $("unsupported").innerHTML = `<b>${heading}</b> ${text.replace(/^Let's pick a different topic\. /, "")}`;
   $("topic").focus();
 }
-$("topic").addEventListener("input", () => { if (/Let's try another topic|Your notes are missing/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
+$("topic").addEventListener("input", () => { if (/Let's try another topic|Your notes are missing|The topic is missing/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
 $("retry").addEventListener("click", () => lastTopic && make(lastTopic));
 $("again").addEventListener("click", () => { $("topic").value = ""; forShelf = null; $("forRequest").hidden = true; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 

@@ -41,6 +41,7 @@ with sync_playwright() as p:
             print(f"ready to watch at {time.time() - t1:.0f} s", flush=True); pg.click("#watch")
         if pg.evaluate("!!window.__app.video") or any("error:" in l for l in pg.evaluate("window.__app.log")): break
     log = pg.evaluate("window.__app.log"); print("\n".join(log))
+    v = pg.evaluate("window.__app.video"); print("video stats:", v)
     print("writer loaded:", any("lesson writer ready" in l for l in log), "| page errors:", errs)
     if pg.evaluate("!!window.__app.video"):
         data = pg.evaluate("""async () => { const b = await new Promise(res => { const o = URL.createObjectURL; URL.createObjectURL = (x) => { res(x); return o.call(URL, x); };
