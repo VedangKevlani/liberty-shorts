@@ -149,3 +149,65 @@ html.handheld .make-only { display: none !important; }
 .signin-card .btn { margin-top: 18px; }
 .tab-btn { border: 0; background: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; font-size: 16px; color: var(--ink-2); }
 .tab-btn:hover { color: var(--primary); background: var(--ground-2); }
+
+/* ================================================================ studio layout: writing on the left, settings on the right */
+.composer.studio { max-width: none; margin: 28px 0 0; }
+body.has-lesson .composer.studio { margin-top: 20px; }
+.studio-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.studio-title { font-family: var(--font-display); font-weight: 800; font-size: 32px; letter-spacing: -0.02em; margin: 0; }
+.studio-head .for-request { margin: 0; }
+.studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.studio-main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.studio-main .how-panel { margin-top: 0; }
+.studio-main .ideas { margin-top: 0; }
+.studio-main .notice { margin-top: 0; }
+.topic-form .field-label { margin-top: 0; }
+.topic-inp { height: 54px; font-size: 20px; border-radius: 14px; }
+
+/* the settings panel stays in view while the writing area scrolls */
+.studio-side { position: sticky; top: calc(14px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 14px;
+  padding: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); }
+.studio-side .how { margin: 0; }
+.studio-side .how legend { margin-bottom: 6px; }
+.studio-side .how-opts { grid-template-columns: 1fr; gap: 6px; }
+.studio-side .how-opts span { padding: 8px 12px; border-radius: 10px; }
+.studio-side .how-opts b { font-size: 15px; }
+.studio-side .how-opts small { font-size: 13px; }
+.studio-side .side-row .field-label { margin: 0 0 6px; font-size: 15px; color: var(--ink-2); }
+.studio-side .side-row .inp { height: 42px; }
+.studio-side .voice { margin: 0; display: block; }
+.studio-side .voice legend { float: none; margin: 0 0 6px; }
+.studio-side .voice .seg { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+.studio-side .voice .seg span { text-align: center; padding: 7px 8px; font-size: 14px; }
+.studio-side #hear { margin-top: 8px; }
+.studio-side .readiness { margin: 0; }
+.go-big { height: 54px; font-size: 18px; }
+
+/* "I'll write it": three short tabs instead of one long form */
+.own-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--rule); margin: -2px 0 6px; }
+.own-tabs button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 9px 14px; margin-bottom: -2px;
+  font-weight: 700; font-size: 15.5px; color: var(--ink-2); border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; }
+.own-tabs button:hover { color: var(--primary); }
+.own-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.own-tabs .tick { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--rule); flex: none; display: grid; place-items: center; }
+.own-tabs button.done .tick { background: #1F7A4D; border-color: #1F7A4D; }
+.own-tabs button.done .tick::after { content: ""; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.own-step .dl-note:first-child { margin-top: 4px; }
+.own-step .two { margin-top: 0; }
+.own-step .two > div { min-width: 0; }
+.own-nav { display: flex; justify-content: space-between; margin-top: 16px; }
+.own-maths { margin-top: 6px; }
+
+@media (max-width: 980px) {
+  .studio-grid { grid-template-columns: 1fr; }
+  .studio-side { position: static; }
+}
+
+/* studio: tighter, so Make my video fits on a 768-pixel-high laptop screen */
+.composer.studio { margin-top: 16px; }
+.studio-head { margin-bottom: 10px; }
+.studio-title { font-size: 28px; }
+.studio-side { gap: 12px; padding: 14px; }
+.studio-side .voice { position: relative; }
+.studio-side #hear { position: absolute; top: auto; bottom: calc(100% - 2px); right: 0; margin: 0; height: 32px; padding: 0 10px; font-size: 14px; }
+.studio-side #hear svg { width: 16px; height: 16px; }

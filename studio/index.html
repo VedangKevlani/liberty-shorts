@@ -27,11 +27,11 @@
 <script src="../coi-serviceworker.min.js"></script>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="../tokens.css">
-<link rel="stylesheet" href="../lab.css">
-<link rel="stylesheet" href="../scene.css">
-<link rel="stylesheet" href="../app.css">
-<link rel="stylesheet" href="../shelf.css">
+<link rel="stylesheet" href="../tokens.css?v=mx3hce4t">
+<link rel="stylesheet" href="../lab.css?v=mx3hce4t">
+<link rel="stylesheet" href="../scene.css?v=mx3hce4t">
+<link rel="stylesheet" href="../app.css?v=mx3hce4t">
+<link rel="stylesheet" href="../shelf.css?v=mx3hce4t">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -71,31 +71,27 @@
 
   <div id="makeView" hidden>
   <!-- ============================================================ composer -->
-  <section class="composer" id="composer" aria-labelledby="ask-title">
-    <h1 id="ask-title" class="ask-title">What do you want to learn about?</h1>
-    <p class="ask-sub">Type any school topic. You'll get a one-minute video lesson with pictures and a voice, ready to download and to share on a shelf.</p>
-    <p class="for-request" id="forRequest" hidden></p>
+  <section class="composer studio" id="composer" aria-labelledby="ask-title">
+    <div class="studio-head">
+      <h1 id="ask-title" class="studio-title">Make a video</h1>
+      <p class="for-request" id="forRequest" hidden></p>
+    </div>
 
-    <form id="ask" class="field" autocomplete="off" novalidate>
-      <label for="topic" class="sr">Topic</label>
-      <input id="topic" name="topic" maxlength="80" placeholder="For example: why volcanoes erupt" aria-describedby="readiness" required>
-      <button id="go" type="submit" class="btn primary" disabled>
-        <span class="go-label">Getting ready…</span>
-      </button>
-    </form>
+    <div class="studio-grid">
+      <div class="studio-main">
+        <form id="ask" class="topic-form" autocomplete="off" novalidate>
+          <label for="topic" class="field-label">Topic</label>
+          <input id="topic" name="topic" class="inp topic-inp" maxlength="80" placeholder="For example: why we have day and night" aria-describedby="readiness" required>
+        </form>
 
-    <fieldset class="how" id="how">
-      <legend>How should the lesson be written?</legend>
-      <div class="how-opts" role="radiogroup">
-        <label><input type="radio" name="how" value="auto" checked><span><b>The app writes it</b><small>Just type a topic. Slowest: the computer works hardest.</small></span></label>
-        <label><input type="radio" name="how" value="notes"><span><b>From my notes</b><small>Paste your notes. Faster, and the facts are yours.</small></span></label>
-        <label><input type="radio" name="how" value="own"><span><b>I'll write it</b><small>Fill in a short form. Fastest: no AI writing at all.</small></span></label>
-      </div>
-    </fieldset>
+        <div class="ideas" id="ideasRow" aria-label="Topic ideas">
+          <span class="ideas-label">Try</span>
+          <div id="ideas" class="idea-list"></div>
+        </div>
 
-    <div class="how-panel" id="notesPanel" hidden>
-      <label class="field-label" for="myNotes">Your notes</label>
-      <textarea id="myNotes" class="inp area" rows="9" maxlength="2500" placeholder="KEY IDEA: A digit's value depends on its place in the number.
+        <div class="how-panel" id="notesPanel" hidden>
+          <label class="field-label" for="myNotes">Your notes</label>
+          <textarea id="myNotes" class="inp area" rows="12" maxlength="2500" placeholder="KEY IDEA: A digit's value depends on its place in the number.
 WORDS:
 - digit: one of the symbols 0 to 9
 - place value: how much a digit is worth because of where it sits
@@ -106,80 +102,114 @@ STEPS:
 EXAMPLE: In 4,372 the 3 is in the hundreds place, so it is worth 300.
 WHY IT MATTERS: Reading prices, like $1,250 for a bike.
 QUESTION: What is the value of the 5 in 6,518? | ANSWER: 500"></textarea>
-      <p class="dl-note">Any layout works. The headings in the example help the writer most. Up to 2,500 characters.</p>
-      <div class="panel-go"><button type="button" class="btn primary panel-make">Make my video</button>
-        <span class="dl-note">Uses the topic in the box at the top.</span></div>
-    </div>
+          <p class="dl-note">Any layout works. The headings in the example help the writer most. Up to 2,500 characters.</p>
+        </div>
 
-    <form class="how-panel own" id="ownPanel" hidden novalidate autocomplete="off">
-      <p class="dl-note">Type the topic in the box at the top first. Each line you write here is read out by the narrator, and a short version appears on screen as it's said. Keep sentences short and friendly, for ages 8 to 12. When you're done, press Make my video.</p>
-      <div class="own-grid">
-        <div class="own-row wide"><label class="field-label" for="oTitle">Title on screen <span class="opt">(optional)</span></label><input id="oTitle" class="inp" maxlength="56" placeholder="Uses the topic if empty"></div>
-        <div class="own-row wide"><label class="field-label" for="oOpening">1 · Opening: a question or tiny story</label>
-          <textarea id="oOpening" class="inp area" rows="2" maxlength="240" placeholder="Why is the 7 in 8,275 worth more than the 7 in 87? It's all about where it sits!"></textarea></div>
-        <div class="own-row wide"><span class="field-label">2 · Key words (2 or 3)</span>
-          <div class="terms" id="oTerms">
-            <input class="inp" maxlength="30" placeholder="Word"><input class="inp" maxlength="140" placeholder="What it means">
-            <input class="inp" maxlength="30" placeholder="Word"><input class="inp" maxlength="140" placeholder="What it means">
-            <input class="inp" maxlength="30" placeholder="Word (optional)"><input class="inp" maxlength="140" placeholder="What it means">
-          </div></div>
-        <label class="own-maths wide" id="oMathsRow" hidden><input type="checkbox" id="oMaths"> Use the app's checked maths example for steps 3 to 5 <span class="opt">(every number is calculated exactly)</span></label>
-        <div class="own-row" data-nomaths><label class="field-label" for="oSteps">3 · How it works: 3 or 4 steps, one per line</label>
-          <textarea id="oSteps" class="inp area" rows="4" maxlength="600" placeholder="Read the places from the right: ones, tens, hundreds, thousands.
+        <form class="how-panel own" id="ownPanel" hidden novalidate autocomplete="off">
+          <div class="own-tabs" role="tablist" aria-label="Parts of the lesson">
+            <button type="button" role="tab" data-tab="start" aria-selected="true"><span class="tick" aria-hidden="true"></span>1 · Start</button>
+            <button type="button" role="tab" data-tab="explain" aria-selected="false"><span class="tick" aria-hidden="true"></span>2 · Explain</button>
+            <button type="button" role="tab" data-tab="finish" aria-selected="false"><span class="tick" aria-hidden="true"></span>3 · Finish</button>
+          </div>
+
+          <div class="own-step" data-step="start" role="tabpanel">
+            <p class="dl-note">Each line you write is read out by the narrator, and a short version appears on screen as it's said. Keep sentences short and friendly, for ages 8 to 12.</p>
+            <label class="field-label" for="oOpening">Opening: a question or tiny story</label>
+            <textarea id="oOpening" class="inp area" rows="2" maxlength="240" placeholder="Why is the 7 in 8,275 worth more than the 7 in 87? It's all about where it sits!"></textarea>
+            <span class="field-label">Key words (2 or 3)</span>
+            <div class="terms" id="oTerms">
+              <input class="inp" maxlength="30" placeholder="Word" aria-label="Key word 1"><input class="inp" maxlength="140" placeholder="What it means" aria-label="What key word 1 means">
+              <input class="inp" maxlength="30" placeholder="Word" aria-label="Key word 2"><input class="inp" maxlength="140" placeholder="What it means" aria-label="What key word 2 means">
+              <input class="inp" maxlength="30" placeholder="Word (optional)" aria-label="Key word 3"><input class="inp" maxlength="140" placeholder="What it means" aria-label="What key word 3 means">
+            </div>
+            <label class="field-label" for="oTitle">Title on screen <span class="opt">(optional: uses the topic if empty)</span></label>
+            <input id="oTitle" class="inp" maxlength="56">
+          </div>
+
+          <div class="own-step" data-step="explain" role="tabpanel" hidden>
+            <label class="own-maths" id="oMathsRow" hidden><input type="checkbox" id="oMaths"> Use the app's checked maths example for this part <span class="opt">(every number is calculated exactly)</span></label>
+            <p class="dl-note maths-note" id="oMathsNote" hidden>The app writes this part with its checked maths example. Go on to Finish.</p>
+            <div class="two" data-nomaths>
+              <div><label class="field-label" for="oSteps">How it works: 3 or 4 steps, one per line</label>
+                <textarea id="oSteps" class="inp area" rows="4" maxlength="600" placeholder="Read the places from the right: ones, tens, hundreds, thousands.
 Find the place the digit sits in.
 Multiply the digit by that place."></textarea></div>
-        <div class="own-row" data-nomaths><label class="field-label" for="oExample">4 · An example: 3 or 4 lines</label>
-          <textarea id="oExample" class="inp area" rows="4" maxlength="600" placeholder="Take the number 8,275.
+              <div><label class="field-label" for="oExample">An example: 3 or 4 lines</label>
+                <textarea id="oExample" class="inp area" rows="4" maxlength="600" placeholder="Take the number 8,275.
 The 7 is in the tens place.
 So the 7 is worth 7 × 10 = 70."></textarea></div>
-        <div class="own-row wide" data-nomaths><span class="field-label">5 · Then show</span>
-          <div class="seg small-seg" role="radiogroup">
-            <label><input type="radio" name="oHook" value="mistake" checked><span>A common mistake</span></label>
-            <label><input type="radio" name="oHook" value="life"><span>A real-life case</span></label>
-          </div>
-          <div id="oMistakeRow" class="two">
-            <input id="oMistake" class="inp" maxlength="160" placeholder="The mistake: Many people think the 7 is worth just 7.">
-            <input id="oTruth" class="inp" maxlength="160" placeholder="What's true: Its place makes it worth 70.">
-          </div>
-          <textarea id="oLife" class="inp area" rows="3" maxlength="480" hidden placeholder="A bike costs $1,250.
+            </div>
+            <div data-nomaths>
+              <span class="field-label">Then show</span>
+              <div class="seg small-seg" role="radiogroup" aria-label="Then show">
+                <label><input type="radio" name="oHook" value="mistake" checked><span>A common mistake</span></label>
+                <label><input type="radio" name="oHook" value="life"><span>A real-life case</span></label>
+              </div>
+              <div id="oMistakeRow" class="two">
+                <input id="oMistake" class="inp" maxlength="160" placeholder="The mistake: Many people think the 7 is worth just 7." aria-label="The common mistake">
+                <input id="oTruth" class="inp" maxlength="160" placeholder="What's true: Its place makes it worth 70." aria-label="What's actually true">
+              </div>
+              <textarea id="oLife" class="inp area" rows="3" maxlength="480" hidden aria-label="A real-life case, 2 or 3 lines" placeholder="A bike costs $1,250.
 The 1 is in the thousands place.
-So it costs more than a thousand dollars."></textarea></div>
-        <div class="own-row" ><label class="field-label" for="oKey">6 · The big idea, in one sentence</label>
-          <input id="oKey" class="inp" maxlength="160" placeholder="A digit's value depends on its place."></div>
-        <div class="own-row"><label class="field-label" for="oQuestion">Closing question <span class="opt">(10 words max)</span></label>
-          <input id="oQuestion" class="inp" maxlength="80" placeholder="What is the value of the 5 in 6,518?">
-          <label class="field-label" for="oAnswer">Its answer <span class="opt">(not read out; used in the waiting-room quiz)</span></label>
-          <input id="oAnswer" class="inp" maxlength="60" placeholder="500"></div>
+So it costs more than a thousand dollars."></textarea>
+            </div>
+          </div>
+
+          <div class="own-step" data-step="finish" role="tabpanel" hidden>
+            <label class="field-label" for="oKey">The big idea, in one sentence</label>
+            <input id="oKey" class="inp" maxlength="160" placeholder="A digit's value depends on its place.">
+            <div class="two">
+              <div><label class="field-label" for="oQuestion">Closing question <span class="opt">(10 words max)</span></label>
+                <input id="oQuestion" class="inp" maxlength="80" placeholder="What is the value of the 5 in 6,518?"></div>
+              <div><label class="field-label" for="oAnswer">Its answer <span class="opt">(not read out)</span></label>
+                <input id="oAnswer" class="inp" maxlength="60" placeholder="500"></div>
+            </div>
+            <p class="dl-note" id="oMathsFinish" hidden>With the checked maths example, the closing question is written for you. Fill these in only to use your own.</p>
+          </div>
+
+          <div class="own-nav">
+            <button type="button" class="btn ghost small" id="oBack">Back</button>
+            <button type="button" class="btn ghost small" id="oNext">Next</button>
+          </div>
+          <p class="form-err" id="ownErr" role="alert"></p>
+        </form>
+
+        <div class="notice" id="unsupported" role="alert" hidden>
+          <b>This browser can't make videos.</b> <span id="unsupportedWhy"></span>
+          You can still <a href="#/shelf/pep">watch and ask for videos on the shelves</a>.
+        </div>
       </div>
-      <p class="form-err" id="ownErr" role="alert"></p>
-      <div class="panel-go"><button type="button" class="btn primary panel-make">Make my video</button>
-        <span class="dl-note">Uses the topic in the box at the top.</span></div>
-    </form>
 
-    <div class="pics"><label class="field-label" for="theme">Pictures</label><select id="theme" class="inp"></select></div>
+      <aside class="studio-side" aria-label="Video settings">
+        <fieldset class="how" id="how">
+          <legend>How it's written</legend>
+          <div class="how-opts" role="radiogroup">
+            <label><input type="radio" name="how" value="own"><span><b>I'll write it</b><small>A short form. Fastest: about a minute.</small></span></label>
+            <label><input type="radio" name="how" value="notes"><span><b>From my notes</b><small>Paste notes; the AI writes the lesson.</small></span></label>
+            <label><input type="radio" name="how" value="auto" checked><span><b>The app writes it</b><small>Just a topic. Slowest: 5 to 10 minutes.</small></span></label>
+          </div>
+        </fieldset>
 
-    <div class="readiness" id="readiness" role="status">
-      <div class="ready-line"><span id="readyText">Getting ready for the first time. This takes a few minutes and only happens once.</span><span id="readyPct" class="pct"></span></div>
-      <div class="meter" aria-hidden="true"><i id="readyBar"></i></div>
-    </div>
+        <div class="side-row"><label class="field-label" for="theme">Pictures</label><select id="theme" class="inp"></select></div>
 
-    <div class="ideas" aria-label="Topic ideas">
-      <span class="ideas-label">Try</span>
-      <div id="ideas" class="idea-list"></div>
-    </div>
+        <fieldset class="voice">
+          <legend>Narrator</legend>
+          <div id="voices" class="seg" role="radiogroup"></div>
+          <button type="button" id="hear" class="btn ghost small" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+            Hear it
+          </button>
+        </fieldset>
 
-    <fieldset class="voice">
-      <legend>Narrator</legend>
-      <div id="voices" class="seg" role="radiogroup"></div>
-      <button type="button" id="hear" class="btn ghost small" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
-        Hear it
-      </button>
-    </fieldset>
+        <div class="readiness" id="readiness" role="status">
+          <div class="ready-line"><span id="readyText">Getting ready for the first time. This takes a few minutes and only happens once.</span><span id="readyPct" class="pct"></span></div>
+          <div class="meter" aria-hidden="true"><i id="readyBar"></i></div>
+        </div>
 
-    <div class="notice" id="unsupported" role="alert" hidden>
-      <b>This browser can't make videos.</b> <span id="unsupportedWhy"></span>
-      You can still <a href="#/shelf/pep">watch and ask for videos on the shelves</a>.
+        <button id="go" type="submit" form="ask" class="btn primary wide go-big" disabled>
+          <span class="go-label">Getting ready…</span>
+        </button>
+      </aside>
     </div>
   </section>
 
@@ -348,6 +378,6 @@ So it costs more than a thousand dollars."></textarea></div>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="../app.js"></script>
+<script type="module" src="../app.js?v=mx3hce4t"></script>
 </body>
 </html>
