@@ -92,7 +92,7 @@ html.handheld .make-only { display: none !important; }
 .ok-line { font-weight: 700; color: #1F7A4D; margin: 4px 0 12px; }
 .panel.publish .btn { margin-top: 14px; }
 
-.dlg { border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px);
+.dlg { margin: auto; border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px);
   background: var(--page); color: var(--ink); box-shadow: var(--elev-3); }
 .dlg::backdrop { background: rgba(17,20,23,.6); }
 .dlg-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 0 22px; }
