@@ -37,34 +37,53 @@ export function timing(durs) {
 }
 
 /**
+ * Three ways to write the lesson (fastest last):
+ *   auto:  the writer checks the topic, writes notes, writes the lesson, fact-checks it
+ *   notes: a person's notes replace the writer's notes (no topic check by the writer, no notes written)
+ *   own:   a person wrote the whole lesson (own.plan from own.js): no writer at all, straight to the voice
  * hooks: onPhase(phase, info) with phase "notes" | "script" | "voice"; onNotes(notes); onPlan(plan);
  *        onTokens(phase, n); onChapter(k, state, extra); onScene(scene, done); onSentence(info); onLog(msg)
  */
-export async function makeLesson({ topic, planner, voice, voiceId, hooks }) {
+export async function makeLesson({ topic, planner, voice, voiceId, hooks, mode = "auto", myNotes = "", own = null, theme = "auto" }) {
   const h = { onPhase() {}, onNotes() {}, onPlan() {}, onTokens() {}, onChapter() {}, onScene() {}, onSentence() {}, onLog() {}, ...hooks };
   const t0 = performance.now();
   const log = (m) => h.onLog(`${((performance.now() - t0) / 1000).toFixed(1)} s  ${m}`);
   const seed = hashSeed(topic.toLowerCase() + "|" + Date.now());
 
-  // 0. safety: the hard rules, then the writer's own suitability check. Nothing is written for an unsuitable topic.
+  // 0. safety: the hard rules on the topic (and the person's notes), then, for topics typed with nothing else, the
+  // writer's own suitability check. Nothing is written for an unsuitable topic.
   h.onPhase("notes");
-  const rule = checkText(topic, "topic");
-  if (!rule.ok) throw unsafe(`topic rule: ${rule.category}`, rule.reason);
-  const fit = await planner.suitable(topic);
-  log(`topic check: ${fit.ok ? "suitable" : "not suitable"} (${fit.reason})`);
-  if (!fit.ok) throw unsafe(`topic check: ${fit.reason}`);
+  for (const t of [topic, ...(mode === "notes" ? myNotes.split(/\n+/) : [])].filter((x) => x.trim())) {
+    const rule = checkText(t, "topic");
+    if (!rule.ok) throw unsafe(`rule: ${rule.category} in "${t.slice(0, 60)}"`, rule.reason);
+  }
 
-  // 1. notes
-  const n = await planner.notes(topic, { onToken: (k) => h.onTokens("notes", k) });
-  log(`notes (${n.tokens} tokens, ${n.ms} ms, ${planner.tps ? planner.tps.toFixed(1) : "?"} tok/s):\n${n.text}`);
-  h.onNotes(n.notes);
+  let plan, notes;
+  if (mode === "own") {
+    plan = { ...own.plan, repairs: [], flagged: [], tokens: 0, ms: 0 };
+    log(`written by hand: ${plan.metaphor}, ${plan.scenes.map((s) => s.block).join(" > ")} (no lesson writer used)`);
+    notes = own.notes; h.onNotes(notes);
+  } else {
+    if (mode === "auto") {
+      const fit = await planner.suitable(topic);
+      log(`topic check: ${fit.ok ? "suitable" : "not suitable"} (${fit.reason})`);
+      if (!fit.ok) throw unsafe(`topic check: ${fit.reason}`);
+    }
+    // 1. notes: written by the writer, or the person's own
+    const n = mode === "notes" ? planner.useNotes(topic, myNotes) : await planner.notes(topic, { onToken: (k) => h.onTokens("notes", k) });
+    if (mode === "notes") log(`using the person's own notes (${myNotes.length} characters); no notes written`);
+    else log(`notes (${n.tokens} tokens, ${n.ms} ms, ${planner.tps ? planner.tps.toFixed(1) : "?"} tok/s):\n${n.text}`);
+    if (n.retry) log(`notes rewritten: ${n.retry.problem}; second try ${n.retry.fixed ? "fine" : "still not right"} (${n.retry.ms} ms)`);
+    notes = n.notes; h.onNotes(notes);
 
-  // 2. lesson
-  h.onPhase("script");
-  const plan = await planner.lesson({ onToken: (k) => h.onTokens("script", k) });
-  log(`lesson (${plan.tokens} tokens, ${plan.ms} ms): ${plan.metaphor}, ${plan.scenes.map((s) => s.block).join(" > ")}` +
-      (plan.repairs.length ? `; rewrote ${plan.repairs.map((r) => `${r.key} (${r.errs.join(", ")}${r.fixed ? "" : ", kept"})`).join("; ")}` : ""));
-  log(`fact-check: ${plan.flagged.length ? plan.flagged.map((f) => `${f.scene}: ${f.problem}`).join(" | ") : "no problems found"}`);
+    // 2. lesson
+    h.onPhase("script");
+    plan = await planner.lesson({ onToken: (k) => h.onTokens("script", k) });
+    log(`lesson (${plan.tokens} tokens, ${plan.ms} ms): ${plan.metaphor}, ${plan.scenes.map((s) => s.block).join(" > ")}` +
+        (plan.repairs.length ? `; rewrote ${plan.repairs.map((r) => `${r.key} (${r.errs.join(", ")}${r.fixed ? "" : ", kept"})`).join("; ")}` : ""));
+    log(`fact-check: ${plan.flagged.length ? plan.flagged.map((f) => `${f.scene}: ${f.problem}`).join(" | ") : "no problems found"}`);
+  }
+  if (theme && theme !== "auto" && mode !== "own") plan.metaphor = theme;   // the person chose the pictures
   const bad = checkLesson(plan);
   if (bad.length) throw unsafe(`lesson text: ${bad.join(" | ")}`);
   const all = [{ key: "intro", section: "intro", block: "title_card", labels: [plan.title, "A one-minute lesson"], narration: plan.intro }, ...plan.scenes];
@@ -95,5 +114,5 @@ export async function makeLesson({ topic, planner, voice, voiceId, hooks }) {
     h.onScene(scene, (built) => { previous = { id: s.block, variant: built.ctx.variant, camera: built.ctx.camera, entrance: built.ctx.entrance }; });
   }
   log("all scenes ready");
-  return { topic, seed, outline: { title: plan.title, metaphor: plan.metaphor }, notes: n.notes, scenes };
+  return { topic, seed, outline: { title: plan.title, metaphor: plan.metaphor }, notes, scenes };
 }

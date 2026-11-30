@@ -12,7 +12,8 @@ from playwright.sync_api import sync_playwright
 
 topic = sys.argv[1] if len(sys.argv) > 1 else "How rainbows form"
 voice = sys.argv[2] if len(sys.argv) > 2 else "af_heart"
-OUT = Path("tests/out") / topic.lower().replace(" ", "-")
+import re
+OUT = Path("tests/out") / re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")
 OUT.mkdir(parents=True, exist_ok=True)
 
 with sync_playwright() as p:

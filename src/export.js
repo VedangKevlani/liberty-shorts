@@ -58,6 +58,25 @@ async function mixAudio(scenes, total) {
   return off.startRendering();
 }
 
+// Cards that flip (misconception) hide their back with backface-visibility, which the DOM -> SVG image rasterizer
+// ignores: the hidden face showed through, mirrored. Before each frame, hide every such face turned away from the
+// viewer, working out its turn from its own and its parents' rotateX/rotateY. The export's scene copies are its own,
+// so the live player is untouched.
+const ROT = /rotate([XY])\(\s*(-?[\d.]+)(deg|rad|turn)?\s*\)/g;
+const toRad = (v, u) => (u === "rad" ? v : u === "turn" ? v * 2 * Math.PI : (v * Math.PI) / 180);
+function hideBackFaces(root) {
+  for (const el of root.querySelectorAll("[style*='backface-visibility']")) {
+    if (!/backface-visibility:\s*hidden/.test(el.getAttribute("style"))) continue;
+    let rx = 0, ry = 0;
+    for (let e = el; e && e !== root.parentNode; e = e.parentElement) {
+      for (const m of (e.style.transform || "").matchAll(ROT)) { if (m[1] === "X") rx += toRad(+m[2], m[3]); else ry += toRad(+m[2], m[3]); }
+    }
+    const away = Math.cos(rx) * Math.cos(ry) < -1e-6;
+    if (away) { if (!("bfv" in el.dataset)) el.dataset.bfv = el.style.visibility; el.style.visibility = "hidden"; }
+    else if ("bfv" in el.dataset) { el.style.visibility = el.dataset.bfv; delete el.dataset.bfv; }
+  }
+}
+
 export async function exportMP4(lesson, { onProgress, fps = 30 } = {}) {
   const t0 = performance.now();
   const css = await sceneCSS();
@@ -105,6 +124,7 @@ export async function exportMP4(lesson, { onProgress, fps = 30 } = {}) {
     if (p < 0) p = parts.length - 1;
     const part = parts[p];
     part.tl.seek(Math.max(0, Math.min(t - part.start, part.end - part.start - 0.001)) * 1000);
+    hideBackFaces(part.root);
     const svg = head + ser.serializeToString(part.root) + tail;
     // a data: URL (not a blob: URL) keeps the canvas untainted in Chromium, so VideoFrame can read it
     const img = new Image();

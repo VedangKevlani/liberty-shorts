@@ -107,6 +107,7 @@ function properFraction() { const d = rnd(3, 8); return new Q(rnd(1, d - 1), d);
  */
 export function workedExample(topic) {
   const t = topic.toLowerCase();
+  if (/place value|value of (a|each|the) digit|digit'?s? value|value of a number/.test(t)) return placeValueExample();
   const fractions = /fraction|mixed number|improper|numerator|denominator/.test(t);
   if (!fractions) return null;
   const op = /divid|division|÷/.test(t) ? "/" : /\badd|addition|plus|sum/.test(t) ? "+" : /subtract|minus|take away|difference/.test(t) ? "-" : "*";
@@ -136,7 +137,51 @@ export function workedExample(topic) {
     steps.push(`${op === "+" ? "Add" : "Subtract"} the tops: ${a.n * (L / a.d)} ${sym} ${b.n * (L / b.d)} = ${a.n * (L / a.d) + (op === "+" ? 1 : -1) * b.n * (L / b.d)}, so the answer is ${result.improper()} after simplifying.`);
   }
   if (result.d !== 1 && result.n > result.d) steps.push(`As a mixed number, ${result.improper()} = ${result}.`);
-  return { problem, steps, answer: result.toString(), answerImproper: result.improper(), op, sym, mixed, a, b, result };
+  return { kind: "fractions", problem, steps, answer: result.toString(), answerImproper: result.improper(), statement: `${problem} = ${result}`, op, sym, mixed, a, b, result };
+}
+
+/* ------------------------------------------------------------------ place value */
+const PLACES = ["ones", "tens", "hundreds", "thousands"];
+const PLACE_ONE = ["one", "ten", "hundred", "thousand"];
+const count = (d, place) => `${d} ${d === 1 ? PLACE_ONE[place] : PLACES[place]}`;   // "1 hundred", "3 hundreds"
+const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/** A 4-digit number with four different non-zero digits, and one digit (not the ones digit) to find the value of. */
+export function placeValueExample() {
+  const pool = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const digits = [];
+  while (digits.length < 4) digits.push(pool.splice(rnd(0, pool.length - 1), 1)[0]);   // thousands, hundreds, tens, ones
+  const n = digits.reduce((a, d) => a * 10 + d, 0);
+  const pos = rnd(1, 3);                       // 1 tens, 2 hundreds, 3 thousands
+  const digit = digits[3 - pos], value = digit * 10 ** pos;
+  const parts = digits.map((d, i) => d * 10 ** (3 - i));
+  const problem = `the value of the ${digit} in ${commas(n)}`;
+  const steps = [
+    "Read the places from the right: ones, tens, hundreds, thousands.",
+    `${commas(n)} = ${digits.map((d, i) => count(d, 3 - i)).join(" + ")} = ${parts.join(" + ")}.`,
+    `The ${digit} is in the ${PLACES[pos]} place, so its value is ${digit} × ${10 ** pos} = ${value}.`,
+  ];
+  return { kind: "placevalue", problem, steps, answer: String(value), statement: `The value of the ${digit} in ${commas(n)} is ${value}.`,
+    question: `What is ${problem}?`, n, digits, parts, digit, pos, value };
+}
+
+function placeValueScenes(ex, q) {
+  const { n, digits, parts, digit, pos, value } = ex;
+  const N = commas(n);
+  return {
+    walkthrough1: { block: "worked_example",
+      labels: [N, `${count(digits[0], 3)}, ${count(digits[1], 2)}`, `${count(digits[2], 1)}, ${count(digits[3], 0)}`],
+      narration: `Let's find the value of the ${digit} in ${N}. Each digit sits in a place: ones, tens, hundreds, thousands. So ${N} is ${count(digits[0], 3)}, ${count(digits[1], 2)}, ${count(digits[2], 1)} and ${count(digits[3], 0)}.` },
+    walkthrough2: { block: "worked_example",
+      labels: [parts.join(" + "), `${digit} is in the ${PLACES[pos]} place`, `${digit} × ${10 ** pos} = ${value}`],
+      narration: `Written out, ${N} = ${parts.join(" + ")}. The ${digit} is in the ${PLACES[pos]} place. So its value is ${digit} × ${10 ** pos} = ${value}.` },
+    hook: { block: "misconception",
+      labels: [`The ${digit} is worth ${digit}`, "Its place sets its value", `${count(digit, pos)} = ${value}`],
+      narration: `A common mistake is to say the ${digit} is worth just ${digit}. A digit's value depends on its place. Here it means ${count(digit, pos)}, which is ${value}.` },
+    closing: { block: "question_prompt",
+      labels: [`What is ${q.problem}?`, "Find its place first"],
+      narration: `Every digit's value depends on its place in the number. Now you try: what is ${q.problem}?` },
+  };
 }
 
 /* ------------------------------------------------------------------ maths scenes the app writes itself */
@@ -148,6 +193,7 @@ export function workedExample(topic) {
  * Returns { walkthrough1, walkthrough2, hook, closing }, each { block, labels, narration }.
  */
 export function mathsScenes(ex, q) {
+  if (ex.kind === "placevalue") return placeValueScenes(ex, q);
   const { a, b, result, op, sym, mixed } = ex;
   const show = (x) => (mixed ? x.toString() : x.improper());
   const res = result.d !== 1 && result.n > result.d ? `${result.improper()} = ${result}` : result.improper();

@@ -4,6 +4,7 @@
 // All plain DOM: almost no CPU/GPU, which the lesson writer and the voice need. Nothing is stored anywhere.
 import { obj, Defs } from "../../design-lab/src/art/objects.js";
 import { triviaFor } from "./trivia.js";
+import { placeValueExample } from "./maths.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -11,7 +12,7 @@ const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 
-const MATH = /\b(fraction|numerator|denominator|multipl|times|divid|division|add|addition|subtract|minus|number|equation|decimal|percent|algebra|geometry|angle|area|perimeter|sum|maths?|arithmetic|integer|ratio|graph|shape|triangle|square|prime|factor)/i;
+const MATH = /\b(place value|digit|fraction|numerator|denominator|multipl|times|divid|division|add|addition|subtract|minus|number|equation|decimal|percent|algebra|geometry|angle|area|perimeter|sum|maths?|arithmetic|integer|ratio|graph|shape|triangle|square|prime|factor)/i;
 const STOP = new Set("the a an and or of to in on is are how why what when where which who does do did can with for from into about make makes made work works it its this that these those".split(" "));
 
 const MESSAGES = {
@@ -199,6 +200,11 @@ export class WaitingRoom {
         if (a >= b) a = rnd(1, b - 1);   // proper fractions only: 4/4 is just 1, a poor practice sum
         if (c >= d) c = rnd(1, d - 1);
         return { q: `${a}/${b} × ${c}/${d}`, v: (a * c) / (b * d), show: fracStr(a * c, b * d), hint: "Multiply the tops, then multiply the bottoms." };
+      }
+      if (/place value|digit/.test(t)) {
+        const ex = placeValueExample();
+        return { q: `Value of the ${ex.digit} in ${ex.n.toLocaleString("en-GB")}`, v: ex.value, show: String(ex.value),
+          hint: "Which place is it in: ones, tens, hundreds or thousands?" };
       }
       if (/divid|division/.test(t)) { const [x, y] = [rnd(2, 10), rnd(2, 10)]; return { q: `${x * y} ÷ ${x}`, v: y, show: String(y), hint: `Which number times ${x} makes ${x * y}?` }; }
       if (/multipl|times/.test(t)) { const [x, y] = [rnd(2, 12), rnd(2, 12)]; return { q: `${x} × ${y}`, v: x * y, show: String(x * y), hint: `Count up in ${x}s.` }; }

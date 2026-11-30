@@ -11,6 +11,8 @@ import { exportMP4 } from "./export.js";
 import { loadWords } from "./words.js";
 import { WaitingRoom } from "./wait.js";
 import { checkText } from "./safety.js";
+import { buildOwnLesson, THEMES } from "./own.js";
+import { workedExample } from "./maths.js";
 import { canCreate, isHandheld } from "./device.js";
 import { openStore } from "./store.js";
 import { Shelves, PublishPanel } from "./shelf.js";
@@ -25,7 +27,7 @@ const IDEAS = ["Why volcanoes erupt", "How rainbows form", "What fractions are",
   "Why we have day and night", "What makes thunder"];
 const logLines = [];
 const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"); console.log("[lesson]", m); };
-window.__app = { log: logLines };
+window.__app = { log: logLines, exportMP4 };   // exportMP4: for the export test (tests/flip_check.py)
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
 let store, shelves, publish, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
@@ -37,10 +39,17 @@ window.__app.wait = wait;
 const progress = { brain: 0, voice: 0, brainDone: false, voiceDone: false };
 
 /* ------------------------------------------------------------------ readiness */
+/* ------------------------------------------------------------------ how the lesson is written */
+// "auto": the writer does everything; "notes": the person's notes; "own": the person writes it (no writer at all)
+const store$ = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const how = () => document.querySelector("input[name=how]:checked").value;
+const needWriter = () => how() !== "own";
+
 function renderReadiness() {
-  const done = progress.brainDone && progress.voiceDone;
+  // "I'll write it" needs only the voice: the writer isn't loaded unless another way is chosen
+  const done = progress.voiceDone && (!needWriter() || progress.brainDone);
   // the lesson writer is ~12x the size of the voice, so weight the bar by bytes
-  const frac = done ? 1 : (progress.brain * 0.93 + progress.voice * 0.07);
+  const frac = done ? 1 : needWriter() ? (progress.brain * 0.93 + progress.voice * 0.07) : progress.voice;
   $("readyBar").style.width = `${Math.round(frac * 100)}%`;
   $("readyPct").textContent = done ? "" : `${Math.round(frac * 100)}%`;
   $("readiness").classList.toggle("done", done);
@@ -64,6 +73,7 @@ async function startMaker() {
     $("voices").insertAdjacentHTML("beforeend",
       `<label><input type="radio" name="voice" value="${id}" ${i === 0 ? "checked" : ""}><span>${name}</span></label>`);
   });
+  setupHow();
   renderReadiness();
   const why = (!able.ok && able.why) || (!(await navigator.gpu.requestAdapter()) && "No graphics chip was found that WebGPU can use.");
   if (why) {
@@ -95,6 +105,15 @@ async function startMaker() {
     log(`voice ready in ${((performance.now() - tv) / 1000).toFixed(1)} s (warm-up ${info.warm_ms} ms)`);
   }).catch((e) => { $("readyText").textContent = "The voice couldn't start (" + errText(e) + "). Reload the page to try again."; log("voice error: " + errText(e)); });
   await voiceReady.catch(() => {});
+  if (needWriter()) startWriter();
+  else log("lesson writer not loaded: \"I'll write it\" doesn't need it");
+}
+
+// The lesson writer (1-2.4 GB on the graphics chip) loads only when a way of writing that needs it is chosen.
+let writerStarted = false;
+function startWriter() {
+  if (writerStarted || !planner) return;
+  writerStarted = true;
   const tb = performance.now();
   let cached = true;
   planner.load((p) => {
@@ -106,7 +125,57 @@ async function startMaker() {
     log(`lesson writer ready in ${((performance.now() - tb) / 1000).toFixed(1)} s (${planner.model})`);
     (planner.startLog || []).forEach((n) => log(n));
   }).catch((e) => { $("readyText").textContent = "The lesson writer couldn't start (" + errText(e) + "). Close other tabs using Liberty Shorts and reload the page."; (planner.startLog || []).forEach((n) => log(n)); log("brain error: " + errText(e)); });
+}
 
+/** The "I'll write it" form as plain values. */
+function ownForm(topic) {
+  const t = [...document.querySelectorAll("#oTerms input")].map((i) => i.value);
+  return {
+    topic, title: $("oTitle").value, opening: $("oOpening").value,
+    terms: [0, 2, 4].map((i) => ({ word: t[i], meaning: t[i + 1] })),
+    steps: $("oSteps").value, example: $("oExample").value,
+    hookKind: document.querySelector("input[name=oHook]:checked").value, mistake: $("oMistake").value, truth: $("oTruth").value, life: $("oLife").value,
+    keyIdea: $("oKey").value, question: $("oQuestion").value, answer: $("oAnswer").value,
+    useMaths: !$("oMathsRow").hidden && $("oMaths").checked, theme: $("theme").value,
+  };
+}
+
+function setupHow() {
+  Object.entries(THEMES).forEach(([id, name]) => $("theme").insertAdjacentHTML("beforeend", `<option value="${id}">${name}</option>`));
+  $("theme").value = store$.get("ls-theme", "auto");
+  $("theme").onchange = () => store$.set("ls-theme", $("theme").value);
+  const saved = store$.get("ls-how", "auto");
+  const r = document.querySelector(`input[name=how][value="${saved}"]`); if (r) r.checked = true;
+  const show = () => {
+    const m = how();
+    $("notesPanel").hidden = m !== "notes"; $("ownPanel").hidden = m !== "own";
+    store$.set("ls-how", m);
+    if (needWriter()) startWriter();
+    renderReadiness();
+  };
+  document.querySelectorAll("input[name=how]").forEach((x) => x.addEventListener("change", show));
+  document.querySelectorAll("input[name=oHook]").forEach((x) => x.addEventListener("change", () => {
+    const mistake = document.querySelector("input[name=oHook]:checked").value === "mistake";
+    $("oMistakeRow").hidden = !mistake; $("oLife").hidden = mistake;
+  }));
+  const maths = () => {
+    $("oMathsRow").hidden = !workedExample($("topic").value || "");
+    const on = !$("oMathsRow").hidden && $("oMaths").checked;
+    document.querySelectorAll("[data-nomaths]").forEach((e) => { e.hidden = on; });
+  };
+  $("topic").addEventListener("input", maths); $("oMaths").addEventListener("change", maths);
+  // drafts are kept in this browser, so a half-written lesson survives a reload
+  const fields = ["myNotes", "oTitle", "oOpening", "oSteps", "oExample", "oMistake", "oTruth", "oLife", "oKey", "oQuestion", "oAnswer"];
+  const terms = [...document.querySelectorAll("#oTerms input")];
+  try {
+    const d = JSON.parse(store$.get("ls-draft", "{}"));
+    fields.forEach((id) => { if (d[id]) $(id).value = d[id]; });
+    terms.forEach((el, i) => { if (d.terms && d.terms[i]) el.value = d.terms[i]; });
+  } catch {}
+  const save = () => store$.set("ls-draft", JSON.stringify({ ...Object.fromEntries(fields.map((id) => [id, $(id).value])), terms: terms.map((e) => e.value) }));
+  [...fields.map((id) => $(id)), ...terms].forEach((el) => el.addEventListener("input", save));
+  $("ownPanel").addEventListener("submit", (e) => e.preventDefault());
+  show(); maths();
 }
 
 /* ------------------------------------------------------------------ voice preview */
@@ -127,6 +196,16 @@ $("hear").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ make a lesson */
 async function make(topic) {
   if (busy) return;
+  const mode = how();
+  let own = null, myNotes = "";
+  $("ownErr").textContent = "";
+  if (mode === "own") {
+    own = buildOwnLesson(ownForm(topic));
+    if (own.problems.length) { $("ownErr").textContent = own.problems[0]; $("ownPanel").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  } else if (mode === "notes") {
+    myNotes = $("myNotes").value.trim();
+    if (myNotes.length < 40) { showTopicProblem("Paste your notes in the box first (at least a few lines).", "Your notes are missing."); $("myNotes").focus(); return; }
+  }
   busy = true; lastVideo = null; lastTopic = topic;
   // a request from the shelf: keep its shelf and subject; it fulfils the request only if the topic wasn't changed
   const ctx = forShelf ? { shelf_id: forShelf.shelf_id, subject_id: forShelf.subject_id,
@@ -187,7 +266,7 @@ async function make(topic) {
   };
   try {
     const lesson = await makeLesson({
-      topic, planner, voice, voiceId,
+      topic, planner, voice, voiceId, mode, myNotes, own, theme: $("theme").value,
       hooks: {
         onLog: log,
         onPhase: (phase, info) => {
@@ -253,12 +332,12 @@ $("ask").addEventListener("submit", (e) => {
   if (!rule.ok) { showTopicProblem(rule.reason); return; }
   make(topic);
 });
-function showTopicProblem(text) {
+function showTopicProblem(text, heading = "Let's try another topic.") {
   $("unsupported").hidden = false;
-  $("unsupported").innerHTML = `<b>Let's try another topic.</b> ${text.replace(/^Let's pick a different topic\. /, "")}`;
+  $("unsupported").innerHTML = `<b>${heading}</b> ${text.replace(/^Let's pick a different topic\. /, "")}`;
   $("topic").focus();
 }
-$("topic").addEventListener("input", () => { if (/Let's try another topic/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
+$("topic").addEventListener("input", () => { if (/Let's try another topic|Your notes are missing/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
 $("retry").addEventListener("click", () => lastTopic && make(lastTopic));
 $("again").addEventListener("click", () => { $("topic").value = ""; forShelf = null; $("forRequest").hidden = true; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 

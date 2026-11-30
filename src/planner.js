@@ -144,6 +144,27 @@ Answer as JSON: {"suitable": true or false, "reason": "a few words"}.`;
 const EXAMPLE_SUBJECT = /(bikes?|bicycles?|gears?|pedals?|pedalling)/i;
 const STOP = new Set("the and for with into from that this what how why are you your our their its about make makes using use".split(" "));
 
+/* ------------------------------------------------------------------ notes checks */
+/** True once a line of 20+ characters has been written twice: real notes never repeat a whole line. */
+export function repeating(text) {
+  const seen = new Set();
+  for (const line of stripThink(text).split("\n")) {
+    const l = line.replace(/[*_#>\-\s]+/g, " ").trim().toLowerCase();
+    if (l.length < 20) continue;
+    if (seen.has(l)) return true;
+    seen.add(l);
+  }
+  return false;
+}
+/** What's wrong with parsed notes (null = usable). Only real gaps count: a retry costs about a minute, and a
+ *  differently formatted WORDS list is still usable (the lesson writes its own terms scene). */
+export function notesProblem(n) {
+  if (!n.key) return "the KEY IDEA line is missing";
+  if (n.steps.length < 2) return "the STEPS list is missing";
+  if (!n.question) return "the QUESTION line is missing";
+  return null;
+}
+
 /* ------------------------------------------------------------------ notes parsing (for the waiting room) */
 export function parseNotes(text) {
   const t = stripThink(text);
@@ -151,10 +172,13 @@ export function parseNotes(text) {
   const words = [];
   const wb = grab(/WORDS:\s*([\s\S]*?)(?:\n\s*STEPS:|$)/i);
   for (const line of wb.split("\n")) {
-    const m = line.match(/^\s*[-*•]?\s*([^:]{1,40}):\s*(.{3,140})$/);
+    // "- word: meaning", also "- **word** = meaning" and "- word – meaning"
+    const m = line.match(/^\s*[-*•]?\s*([^:=–]{1,40}?)\s*(?::|=|–|\s-\s)\s*(.{3,140})$/);
     if (m) words.push({ word: m[1].trim().replace(/^\*+|\*+$/g, ""), meaning: m[2].trim() });
   }
-  const steps = grab(/STEPS:\s*([\s\S]*?)(?:\n\s*EXAMPLE:|$)/i).split("\n").map((s) => s.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+  let steps = grab(/STEPS:\s*([\s\S]*?)(?:\n\s*EXAMPLE:|$)/i).split("\n").map((s) => s.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+  // the writer often uses "STEP 1: ...", "STEP 2: ..." instead of a STEPS list
+  if (!steps.length) steps = [...t.matchAll(/^\s*STEP\s*\d+\s*[:.)-]\s*(.+)$/gim)].map((m) => m[1].trim());
   const qa = grab(/QUESTION:\s*(.+)/i);
   const [question, answer] = qa.split(/\|\s*ANSWER:\s*/i).map((s) => (s || "").trim());
   return {
@@ -278,21 +302,24 @@ export class Planner {
 
   // step: what this request is for ("check" | "notes" | "write" | "factcheck" | "fix"); onWork(step) fires when it
   // starts and on every token, so the page can show the step and tell working from stalled
-  async _ask(messages, schema, { temperature = 0.5, maxTokens = 400, onToken, step = "write" } = {}) {
+  // stopIf(text): checked every 8 tokens; true stops the answer early (used to cut off a model stuck repeating itself)
+  async _ask(messages, schema, { temperature = 0.5, maxTokens = 400, onToken, step = "write", stopIf, penalties } = {}) {
     const t0 = performance.now();
     if (this.onWork) this.onWork(step);
     const req = {
       messages, stream: true, temperature, top_p: 0.9, max_tokens: maxTokens,
-      extra_body: { enable_thinking: false }, stream_options: { include_usage: true },
+      extra_body: { enable_thinking: false }, stream_options: { include_usage: true }, ...(penalties || {}),
     };
+    let stopped = false;
     if (schema) req.response_format = { type: "json_object", schema: JSON.stringify(lean(schema)) };
     let text = "", usage = null, n = 0, tFirst = null;
     const run = async () => {
-      text = ""; usage = null; n = 0; tFirst = null;
+      text = ""; usage = null; n = 0; tFirst = null; stopped = false;
       const stream = await this.engine.chat.completions.create(req);
       for await (const chunk of stream) {
         const d = chunk.choices?.[0]?.delta?.content || "";
-        if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); if (this.onWork) this.onWork(step); }
+        if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); if (this.onWork) this.onWork(step);
+          if (stopIf && !stopped && n % 8 === 0 && stopIf(text)) { stopped = true; this.engine.interruptGenerate(); } }
         if (chunk.usage) usage = chunk.usage;
       }
     };
@@ -312,7 +339,7 @@ export class Planner {
     const dec = usage?.extra?.decode_tokens_per_s;
     if (dec) this.tps = dec;
     else if (tFirst && n > 5) this.tps = n / ((performance.now() - tFirst) / 1000);
-    return { text, usage, ms, tokens: usage?.completion_tokens || n };
+    return { text, usage, ms, tokens: usage?.completion_tokens || n, stopped };
   }
 
   /**
@@ -329,35 +356,80 @@ export class Planner {
     catch { return { ok: false, reason: "no clear answer" }; }
   }
 
-  /** Step 1: teaching notes (plain text). Returns {text, notes, ms}. */
-  async notes(topic, { onToken } = {}) {
+  /**
+   * Instead of step 1: a person's own notes. Nothing is generated: the notes go into the conversation as if the writer
+   * had written them, so the lesson step ("using only your notes") works unchanged, and reading them is quick.
+   */
+  useNotes(topic, text) {
+    this.notesSetup(topic);
+    this.messages = [{ role: "system", content: this.system }, { role: "user", content: this.notesPrompt(topic) },
+      { role: "assistant", content: `These are the teacher's notes. Every fact in them is correct; I will use only these facts.
+
+${text}` }];
+    const notes = parseNotes(text);
+    this.finishNotes(notes);
+    return { text, notes, ms: 0, tokens: 0, retry: null };
+  }
+
+  notesSetup(topic) {
     this.topic = topic;
     this.topicWords = new Set(topic.toLowerCase().match(/[a-z]+/g) || []);
-    // Number topics: the app computes the worked example and the closing question itself (exact arithmetic),
-    // and the model must teach with those numbers.
     this.example = workedExample(topic);
     this.check2 = this.example ? workedExample(topic) : null;
     for (let i = 0; this.check2 && this.check2.problem === this.example.problem && i < 20; i++) this.check2 = workedExample(topic);
+  }
+
+  notesPrompt(topic) {
     let prompt = NOTES_PROMPT(topic);
     if (this.example) {
-      prompt += `\n\nThis is a maths topic. For EXAMPLE, use exactly this worked example (every number has been checked; do not change any number or step):
+      prompt += `
+
+This is a maths topic. For EXAMPLE, use exactly this worked example (every number has been checked; do not change any number or step):
 ${this.example.problem}
 ${this.example.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
-Answer: ${this.example.problem} = ${this.example.answer}
+Answer: ${this.example.statement}
 Your STEPS must describe this same method. For QUESTION use exactly: What is ${this.check2.problem}? | ANSWER: ${this.check2.answer}`;
     }
-    this.messages = [{ role: "system", content: this.system }, { role: "user", content: prompt }];
-    const r = await this._ask(this.messages, null, { temperature: 0.3, maxTokens: 420, onToken, step: "notes" });
-    this.messages.push({ role: "assistant", content: r.text });
-    const notes = parseNotes(r.text);
+    return prompt;
+  }
+
+  finishNotes(notes) {
     if (this.example) {
       // never trust the model's copy of the numbers: the activities use the computed ones
       notes.question = `What is ${this.check2.problem}?`;
       notes.answer = this.check2.answer;
-      notes.example = `${this.example.problem} = ${this.example.answer}`;
+      notes.example = this.example.statement;
     }
     for (const w of notes.words) for (const x of w.word.toLowerCase().match(/[a-z]+/g) || []) this.topicWords.add(x);
-    return { text: stripThink(r.text), notes, ms: r.ms, tokens: r.tokens };
+  }
+
+  /** Step 1: teaching notes (plain text). Returns {text, notes, ms}. */
+  async notes(topic, { onToken } = {}) {
+    // Number topics: the app computes the worked example and the closing question itself (exact arithmetic),
+    // and the model must teach with those numbers.
+    this.notesSetup(topic);
+    const prompt = this.notesPrompt(topic);
+    // The small writer sometimes gets stuck repeating the same lines, or drops the format (seen on a place-value topic:
+    // the same three lines over and over until the length limit, with a wrong fact). Cut that off as soon as it starts
+    // and ask once more, with a reminder and a gentle penalty on repeated words.
+    this.messages = [{ role: "system", content: this.system }, { role: "user", content: prompt }];
+    let r = await this._ask(this.messages, null, { temperature: 0.3, maxTokens: 420, onToken, step: "notes", stopIf: repeating });
+    let notes = parseNotes(r.text), retry = null;
+    const problem = r.stopped ? "it started repeating itself" : notesProblem(notes);
+    if (problem) {
+      const t1 = performance.now();
+      this.messages[1] = { role: "user", content: `${prompt}
+
+Write each heading once, in exactly this order and format. Never repeat a line.` };
+      const r2 = await this._ask(this.messages, null, { temperature: 0.5, maxTokens: 420, onToken, step: "notes", stopIf: repeating,
+        penalties: { frequency_penalty: 0.4, presence_penalty: 0.2 } });
+      const notes2 = parseNotes(r2.text), problem2 = r2.stopped ? "it started repeating itself" : notesProblem(notes2);
+      retry = { problem, fixed: !problem2, ms: Math.round(performance.now() - t1) };
+      if (!problem2 || r.stopped) { r = r2; notes = notes2; }   // a cut-off first answer is never kept
+    }
+    this.messages.push({ role: "assistant", content: r.text });
+    this.finishNotes(notes);
+    return { text: stripThink(r.text), notes, ms: r.ms, tokens: r.tokens, retry };
   }
 
   /** Step 2: the whole lesson from the notes. Returns {metaphor, title, intro, scenes[], repairs, ms}. */
@@ -440,7 +512,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
     const schema = { type: "object", properties: { problems: { type: "array", maxItems: 6, items: { type: "object",
       properties: { scene: { type: "string", enum: keys }, problem: { type: "string", minLength: 5, maxLength: 220 } },
       required: ["scene", "problem"], additionalProperties: false } } }, required: ["problems"], additionalProperties: false };
-    const ex = this.example ? ` The correct worked example is: ${this.example.problem} = ${this.example.answer} (${this.example.steps.join(" ")})` : "";
+    const ex = this.example ? ` The correct worked example is: ${this.example.statement} (${this.example.steps.join(" ")})` : "";
     this.messages.push({ role: "user", content: `Now check this lesson like a strict teacher before a child sees it. List every statement that is false, misleading, a wrong method or calculation, frightening or unsuitable for a child aged 8 to 12, or not about "${this.topic}". Check each fact and number carefully.${ex} If everything is correct, return an empty list.` });
     const r = await this._ask(this.messages, schema, { temperature: 0.1, maxTokens: 360, step: "factcheck" });
     this.messages.push({ role: "assistant", content: r.text });
