@@ -162,6 +162,7 @@ class SharedStore {
   /** Every request, with its shelf, subject and who handled it (teachers only). */
   teacherRequests() { return this.rpc("teacher_requests"); }
   setRequestStatus(id, status) { return this.rpc("set_request_status", { rid: id, new_status: status }); }
+  deleteRequest(id) { return this.rpc("delete_request", { rid: id }); }
   /** One view or download of a shelf video. Best effort: counting must never get in the way of watching. */
   track(kind, video_id, who = {}) {
     const body = { kind, video_id, device: who.device || null };
@@ -289,6 +290,7 @@ class LocalStore {
     return rs.map((r) => ({ ...r, shelf: name(shelves, r.shelf_id), subject: name(subjects, r.subject_id), mine: false }))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
+  async deleteRequest(id) { await this.tx("requests", "readwrite", (s) => s.delete(id)); }
   async setRequestStatus(id, status) {
     const r = (await this.all("requests")).find((x) => x.id === id);
     if (r) await this.put("requests", { ...r, status, handled_at: status === "open" ? null : new Date().toISOString() });

@@ -319,6 +319,7 @@ export class Account {
             <button type="button" class="btn ghost small" data-act="done">Mark as made</button>
             <button type="button" class="btn ghost small" data-act="declined">Decline</button>`
             : `<button type="button" class="btn ghost small" data-act="open">Reopen</button>`}
+          <button type="button" class="btn ghost small danger" data-act="delete" aria-label="Delete the request for ${esc(r.topic)}">Delete</button>
         </div></li>`;
     }).join("") : `<li class="none">Nothing here.</li>`;
   }
@@ -333,6 +334,13 @@ export class Account {
       // the studio is another page: it picks the request up from this tab's storage
       sessionStorage.setItem("ls-make-request", JSON.stringify({ topic: r.topic, shelf_id: r.shelf_id, subject_id: r.subject_id, request_id: r.id }));
       location.href = "studio/#/make";
+      return;
+    }
+    if (act === "delete") {
+      if (!confirm(`Delete the request for “${r.topic}”? It's removed for every teacher and can't be undone.`)) return;
+      b.disabled = true;
+      try { await this.store.deleteRequest(r.id); this.requests = this.requests.filter((x) => x.id !== r.id); this.requestsPage($("accountView")); }
+      catch (err) { b.disabled = false; alert(err.message); }
       return;
     }
     b.disabled = true;

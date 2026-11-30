@@ -262,6 +262,9 @@ async function make(topic) {
   const ctx = forShelf ? { shelf_id: forShelf.shelf_id, subject_id: forShelf.subject_id,
     request_id: forShelf.topic.toLowerCase() === topic.toLowerCase() ? forShelf.request_id : null } : {};
   publish.reset(ctx);
+  // the form's content is now this video's: empty the form for the next one (it comes back if making fails)
+  const typed = formSnapshot();
+  clearForm();
   renderReadiness();
   document.body.classList.add("has-lesson");
   // the lesson takes the page while it's made (the form comes back with "Make another video")
@@ -374,8 +377,6 @@ async function make(topic) {
     $("readyDl").textContent = `Download · ${(v.blob.size / 1e6).toFixed(1)} MB`;
     document.title = `✓ Video ready · ${document.title.replace(/^✓ Video ready · /, "")}`;
     $("readyBanner").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    // the form was used: start the next video with empty boxes
-    clearForm();
   } catch (err) {
     console.error(err);
     if (exporter) exporter.abort();
@@ -389,6 +390,7 @@ async function make(topic) {
         ? "This computer ran out of graphics memory. Close other tabs and apps, then reload the page and try again."
         : `${errText(err)}. Try again, or try a different topic.`);
     $("dlState").textContent = "No video this time.";
+    restoreForm(typed);   // nothing was made: what was typed comes back, to fix or try again
   } finally {
     busy = false; renderReadiness(); $("again").hidden = false;
     $("again").textContent = lastVideo ? "Make another video" : "Back to the form";
@@ -419,11 +421,28 @@ function showTopicProblem(text, heading = "Let's try another topic.") {
 }
 $("topic").addEventListener("input", () => { if (/Let's try another topic|Your notes are missing|The topic is missing/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
 $("retry").addEventListener("click", () => lastTopic && make(lastTopic));
+const FORM_BOXES = ["topic", "myNotes", "oTitle", "oOpening", "oSteps", "oExample", "oMistake", "oTruth", "oLife", "oKey", "oQuestion", "oAnswer"];
+/** Everything typed in the form (all three ways of writing), to put back if making a video fails. */
+function formSnapshot() {
+  return { boxes: Object.fromEntries(FORM_BOXES.map((id) => [id, $(id).value])), terms: [...document.querySelectorAll("#oTerms input")].map((i) => i.value),
+    maths: $("oMaths").checked, hook: document.querySelector("input[name=oHook]:checked").value, forShelf,
+    forRequest: $("forRequest").hidden ? null : $("forRequest").textContent };
+}
+function restoreForm(s) {
+  if (!s) return;
+  FORM_BOXES.forEach((id) => { $(id).value = s.boxes[id] || ""; });
+  document.querySelectorAll("#oTerms input").forEach((i, k) => { i.value = s.terms[k] || ""; });
+  $("oMaths").checked = s.maths;
+  const hook = document.querySelector(`input[name=oHook][value="${s.hook}"]`); if (hook) { hook.checked = true; hook.dispatchEvent(new Event("change")); }
+  forShelf = s.forShelf;
+  if (s.forRequest) { $("forRequest").textContent = s.forRequest; $("forRequest").hidden = false; }
+  $("myNotes").dispatchEvent(new Event("input"));   // saves it as the draft again
+  $("topic").dispatchEvent(new Event("input"));
+}
 /** Empty every box of the form (topic, notes, "I'll write it") and forget the saved draft. Pictures, narrator and
  *  the way of writing stay as chosen. */
 function clearForm() {
-  $("topic").value = ""; $("myNotes").value = "";
-  ["oTitle", "oOpening", "oSteps", "oExample", "oMistake", "oTruth", "oLife", "oKey", "oQuestion", "oAnswer"].forEach((id) => { $(id).value = ""; });
+  FORM_BOXES.forEach((id) => { $(id).value = ""; });
   document.querySelectorAll("#oTerms input").forEach((i) => { i.value = ""; });
   $("oMaths").checked = false;
   const hook = document.querySelector('input[name=oHook][value="mistake"]'); hook.checked = true; hook.dispatchEvent(new Event("change"));
@@ -433,8 +452,8 @@ function clearForm() {
   $("topic").dispatchEvent(new Event("input"));   // re-checks the maths option and the tabs' ticks
   openTab("start");
 }
-// "Make another video" (the form was emptied when the video finished) or, after a failure, "Back to the form" (the
-// boxes keep what was typed, to fix and try again)
+// "Make another video" (the form was emptied when Make was pressed) or, after a failure, "Back to the form" (what was
+// typed was put back, to fix and try again)
 $("again").addEventListener("click", () => {
   if (player) player.pause();
   $("lesson").hidden = true; $("composer").hidden = false; document.body.classList.remove("has-lesson");
