@@ -64,6 +64,8 @@ teachers on the teachers list can add shelves, subjects and videos or upload fil
 for videos and vote. To add a teacher: in Authentication > Users, add a user with their email and a password and
 tick "Auto Confirm User"; then in the SQL Editor run `insert into teachers (email) values ('their email, in lower
 case');`. Also turn off "Allow new users to sign up" under Authentication > Sign In / Providers.
+Give the teacher their starting password privately; they can change it in the studio (Change password, next to
+Sign out). If one is forgotten, delete the user and add it again with a new password (the teachers list entry stays).
 
 **Removing something unsuitable.** In Supabase, open Table Editor, find the row (videos, requests, subjects or
 shelves), and tick `hidden`. It disappears from the site at once.

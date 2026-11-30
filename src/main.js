@@ -414,6 +414,7 @@ async function boot() {
   const showNav = () => {
     $("navMake").hidden = !maker();
     $("signOut").hidden = !(teacher && store.mode === "shared");
+    $("changePw").hidden = $("signOut").hidden;
     $("signOut").title = store.email ? `Signed in as ${store.email}` : "";
     $("navShelf").hidden = STUDIO && !handheld && !teacher;
   };
@@ -433,6 +434,25 @@ async function boot() {
       location.hash = "#/make"; route();
     } catch (err) { $("siErr").textContent = errText(err); }
     finally { $("siGo").disabled = false; $("siGo").textContent = "Sign in"; }
+  });
+  // change password: the current one is checked first; the new one needs 8+ characters and typing twice
+  $("changePw").addEventListener("click", () => {
+    $("pwForm").reset(); $("pwUser").value = store.email; $("pwErr").textContent = "";
+    $("pwForm").hidden = false; $("pwOk").hidden = true;
+    $("pwDlg").showModal(); $("pwCurrent").focus();
+  });
+  $("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cur = $("pwCurrent").value, next = $("pwNew").value, again = $("pwAgain").value;
+    $("pwErr").textContent = "";
+    if (!cur) { $("pwErr").textContent = "Type your current password."; return; }
+    if (next.length < 8) { $("pwErr").textContent = "The new password needs at least 8 characters."; return; }
+    if (next !== again) { $("pwErr").textContent = "The two new passwords don't match."; return; }
+    if (next === cur) { $("pwErr").textContent = "The new password must be different from the current one."; return; }
+    $("pwGo").disabled = true; $("pwGo").textContent = "Changing…";
+    try { await store.changePassword(cur, next); $("pwForm").hidden = true; $("pwOk").hidden = false; log("password changed"); }
+    catch (err) { $("pwErr").textContent = errText(err); }
+    finally { $("pwGo").disabled = false; $("pwGo").textContent = "Change password"; }
   });
   // signing out reloads the page, so the models (if any were loaded) are let go too
   $("signOut").addEventListener("click", async () => { await store.signOut(); location.hash = ""; location.reload(); });

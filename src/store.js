@@ -80,6 +80,26 @@ class SharedStore {
     if (!this.session) return false;
     try { return (await this.rest("rpc/is_teacher", { method: "POST", body: {} })) === true; } catch { return false; }
   }
+  /**
+   * A teacher swaps their password (the site owner sets the first one). The current password is checked first by
+   * signing in with it again, which also gives a fresh token for the change.
+   */
+  async changePassword(current, next) {
+    if (!this.session) throw new Error("Sign in first.");
+    try { this.keep(await this.auth("token?grant_type=password", { email: this.email, password: current })); }
+    catch { throw new Error("Your current password isn't right."); }
+    const r = await fetch(`${this.url}/auth/v1/user`, {
+      method: "PUT", headers: { apikey: this.key, Authorization: `Bearer ${this.session.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ password: next }),
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      const msg = String(j.msg || j.message || j.error_description || "");
+      throw new Error(/same|different/i.test(msg) ? "The new password must be different from the current one."
+        : /weak|short|length|characters/i.test(msg) ? `That password is too weak. ${msg}` : msg || `The password couldn't be changed (${r.status}).`);
+    }
+  }
+
   async signOut() {
     const s = this.session;
     this.saveSession(null);
