@@ -7,6 +7,19 @@
 <meta name="description" content="Type a topic and get a one-minute narrated, animated video lesson, made right on your computer.">
 <meta name="theme-color" content="#F2F3EF">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230A6AA6'/%3E%3Cpath d='M12 9.5v13l10.5-6.5z' fill='%23fff'/%3E%3C/svg%3E">
+<script>
+// Phones and tablets only get the shelves (making a video crashes their browsers). Decided before anything loads,
+// with the same test as src/device.js, so those devices never register the service worker below.
+(function () {
+  var n = navigator, ua = n.userAgent || "", mm = function (q) { return window.matchMedia && matchMedia(q).matches; };
+  var hand = !!(n.userAgentData && n.userAgentData.mobile) ||
+    /iPhone|iPad|iPod|Android|Mobile|Silk|Kindle|PlayBook|BB10|Windows Phone|Opera Mini|IEMobile/i.test(ua) ||
+    (/Macintosh/.test(ua) && n.maxTouchPoints > 1) || (mm("(pointer: coarse)") && !mm("(any-pointer: fine)"));
+  document.documentElement.classList.add(hand ? "handheld" : "computer");
+  // credentialless: shelf videos and pictures come from the shelf's file storage on another site
+  window.coi = { shouldRegister: function () { return !hand; }, coepCredentialless: function () { return true; }, quiet: true };
+})();
+</script>
 <!-- cross-origin isolation on static hosts (GitHub Pages can't set headers): enables fast multi-threaded voice -->
 <script src="coi-serviceworker.min.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -15,24 +28,33 @@
 <link rel="stylesheet" href="lab.css">
 <link rel="stylesheet" href="scene.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="shelf.css">
 </head>
 <body>
-<a class="skip" href="#topic">Skip to the topic box</a>
+<a class="skip" href="#main">Skip to the page</a>
 <header class="site">
   <div class="site-in">
     <a class="wordmark" href="./" aria-label="Liberty Shorts home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M12 9.5v13l10.5-6.5z"/></svg>
       Liberty Shorts
     </a>
-    <span class="site-note">Works on this computer. Nothing you type leaves it.</span>
+    <nav class="tabs" aria-label="Main">
+      <a href="#/shelf/pep" id="navShelf">Shelves</a>
+      <a href="#/make" id="navMake" class="make-only">Make a video</a>
+    </nav>
   </div>
 </header>
 
-<main class="page">
+<main class="page" id="main" tabindex="-1">
+  <!-- ============================================================ shelves (every device) -->
+  <section class="shelf-view" id="shelfView" hidden aria-live="polite"></section>
+
+  <div id="makeView" hidden>
   <!-- ============================================================ composer -->
   <section class="composer" id="composer" aria-labelledby="ask-title">
     <h1 id="ask-title" class="ask-title">What do you want to learn about?</h1>
-    <p class="ask-sub">Type any topic. You'll get a one-minute video lesson with pictures and a voice, ready to download.</p>
+    <p class="ask-sub">Type any school topic. You'll get a one-minute video lesson with pictures and a voice, ready to download and to share on a shelf.</p>
+    <p class="for-request" id="forRequest" hidden></p>
 
     <form id="ask" class="field" autocomplete="off" novalidate>
       <label for="topic" class="sr">Topic</label>
@@ -62,8 +84,8 @@
     </fieldset>
 
     <div class="notice" id="unsupported" role="alert" hidden>
-      <b>This browser can't make lessons.</b> <span id="unsupportedWhy"></span>
-      Please use Google Chrome or Microsoft Edge on a laptop or desktop computer.
+      <b>This browser can't make videos.</b> <span id="unsupportedWhy"></span>
+      You can still <a href="#/shelf/pep">watch and ask for videos on the shelves</a>.
     </div>
   </section>
 
@@ -149,18 +171,66 @@
           </button>
           <p class="dl-note">MP4 video. It plays on phones, tablets and computers.</p>
         </div>
+        <div class="panel publish" id="publish" hidden>
+          <h3 class="panel-title">Add it to a shelf</h3>
+          <div id="pubForm">
+            <p class="dl-note">Everyone who visits the shelf can watch it, on any device.</p>
+            <label class="lab" for="pubShelf">Shelf</label>
+            <select id="pubShelf" class="inp"></select>
+            <label class="lab" for="pubSubject">Subject</label>
+            <select id="pubSubject" class="inp"></select>
+            <label class="lab" for="pubTitle">Title</label>
+            <input id="pubTitle" class="inp" maxlength="80">
+            <p class="form-err" id="pubErr" role="alert"></p>
+            <button type="button" id="pubGo" class="btn primary wide">Add to shelf</button>
+          </div>
+          <div id="pubDone" hidden>
+            <p class="ok-line">It's on the shelf.</p>
+            <a id="pubLink" class="btn ghost wide" href="#/shelf/pep">See it on the shelf</a>
+          </div>
+        </div>
       </aside>
     </div>
   </section>
+  </div>
 </main>
+
+<!-- ============================================================ dialogs -->
+<dialog class="dlg watch" id="watchDlg" aria-labelledby="watchTitle">
+  <div class="dlg-head"><h2 id="watchTitle"></h2>
+    <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <video id="watchVideo" controls playsinline preload="metadata"></video>
+  <div class="dlg-foot"><a id="watchDl" class="btn ghost small" download>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6V3h2zM5 19h14v2H5z"/></svg>Download</a></div>
+</dialog>
+
+<dialog class="dlg" id="formDlg" aria-labelledby="formTitle">
+  <div class="dlg-head"><h2 id="formTitle"></h2>
+    <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <form id="shelfForm" novalidate autocomplete="off">
+    <div id="fSubjectRow"><label class="lab" for="fSubject">Subject</label><select id="fSubject" class="inp"></select></div>
+    <label class="lab" for="fText" id="fTextLabel"></label>
+    <input id="fText" class="inp" maxlength="80" list="fIdeas" required>
+    <datalist id="fIdeas"></datalist>
+    <div id="fDescRow"><label class="lab" for="fDesc">What's on it? (optional)</label><input id="fDesc" class="inp" maxlength="200"></div>
+    <p class="dl-note" id="fNote"></p>
+    <p class="form-err" id="formErr" role="alert"></p>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary" id="fSubmit"></button></div>
+  </form>
+  <div id="formOk" hidden><p class="ok-line" id="formOkText" role="status"></p>
+    <div class="dlg-actions"><button type="button" class="btn primary" data-close>Done</button></div></div>
+</dialog>
 
 <footer class="site-foot">
   <p class="maker">Made by Vedang Kevlani, Computer Studies Teacher</p>
   <p>Lessons are written by an AI, which can make mistakes. Check anything important with your teacher.</p>
+  <p>Requests and videos on the shelves can be seen by everyone. Never type your name or anything about yourself.</p>
   <details>
     <summary>About and credits</summary>
-    <p>Everything runs in your browser: the lesson writer (Qwen3 through WebLLM), the voice (Kokoro-82M) and the
-      animation. No account, no uploads, nothing stored online.</p>
+    <p>Videos are made in your browser: the lesson writer (Qwen3 through WebLLM), the voice (Kokoro-82M) and the
+      animation. Topics are checked for safety before anything is written, and every finished lesson is checked again.
+      There are no accounts. Only videos you add to a shelf and video requests are stored online, with no personal
+      information.</p>
     <p>Qwen3 and WebLLM (Apache-2.0) · Kokoro-82M and kokoro-js (Apache-2.0) · Anime.js (MIT) · mp4-muxer (MIT) ·
       Bricolage Grotesque and Atkinson Hyperlegible (SIL Open Font License 1.1).</p>
   </details>
