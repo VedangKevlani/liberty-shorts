@@ -8,6 +8,8 @@
 //       requests {id, shelf_id, subject_id, topic, votes, status, video_id, created_at}
 // Hidden rows (the teacher's "remove" switch in the Supabase table editor) never reach the page.
 
+import { asset } from "./paths.js";
+
 export const PAGE = 3;   // videos shown per subject, and per "Load more"
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
@@ -20,19 +22,68 @@ export const voted = (id) => (JSON.parse(localStorage.getItem(VOTED) || "[]")).i
 const markVoted = (id) => { const v = JSON.parse(localStorage.getItem(VOTED) || "[]"); if (!v.includes(id)) v.push(id); localStorage.setItem(VOTED, JSON.stringify(v.slice(-500))); };
 
 /* ================================================================== shared (Supabase) */
+const SESSION = "ls-teacher-session";
+const DENIED = "Only teachers who are signed in can do this. Sign in again in the studio.";
+
 class SharedStore {
   constructor({ supabaseUrl, supabaseAnonKey, bucket = "shelf" }) {
     this.url = supabaseUrl.replace(/\/$/, ""); this.key = supabaseAnonKey; this.bucket = bucket;
     this.mode = "shared";
+    this.loadSession();
   }
-  headers(extra = {}) { return { apikey: this.key, Authorization: `Bearer ${this.key}`, ...extra }; }
+  // signed-in teachers send their own token, so the database knows who they are; everyone else sends the public key
+  headers(extra = {}) { return { apikey: this.key, Authorization: `Bearer ${this.session ? this.session.access_token : this.key}`, ...extra }; }
   async rest(path, { method = "GET", body, prefer } = {}) {
+    await this.fresh();
     const r = await fetch(`${this.url}/rest/v1/${path}`, {
       method, body: body && JSON.stringify(body),
       headers: this.headers({ ...(body ? { "Content-Type": "application/json" } : {}), ...(prefer ? { Prefer: prefer } : {}) }),
     });
+    if (r.status === 401 || r.status === 403) throw new Error(DENIED);
     if (!r.ok) throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
     return r.status === 204 ? null : r.json();
+  }
+
+  /* ---------------------------------------------------------------- teacher sign-in (Supabase Auth)
+     Email and password. The site owner makes each teacher's account in the Supabase dashboard and adds the email to
+     the teachers list (supabase/lock.sql); nobody can sign themselves up into the list. */
+  loadSession() { try { this.session = JSON.parse(localStorage.getItem(SESSION) || "null"); } catch { this.session = null; } }
+  saveSession(s) { this.session = s; try { s ? localStorage.setItem(SESSION, JSON.stringify(s)) : localStorage.removeItem(SESSION); } catch {} }
+  get email() { return (this.session && this.session.email) || ""; }
+  async auth(path, body) {
+    const r = await fetch(`${this.url}/auth/v1/${path}`, { method: "POST", headers: { apikey: this.key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = String(j.error_description || j.msg || j.message || "");
+      throw new Error(/invalid login|invalid grant|credentials/i.test(msg) ? "That email or password isn't right." : msg || `Sign-in didn't work (${r.status}).`);
+    }
+    return j;
+  }
+  keep(j) {
+    this.saveSession({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000,
+      email: (j.user && j.user.email) || this.email });
+  }
+  /** Signs in; returns true if the account is on the teachers list. */
+  async signIn(email, password) {
+    this.keep(await this.auth("token?grant_type=password", { email: String(email).trim(), password }));
+    if (await this.isTeacher()) return true;
+    await this.signOut();
+    return false;
+  }
+  /** A sign-in token lasts an hour: renew it shortly before it runs out (sign out if that fails). */
+  async fresh() {
+    const s = this.session;
+    if (!s || s.expires_at - Date.now() > 60_000) return;
+    try { this.keep(await this.auth("token?grant_type=refresh_token", { refresh_token: s.refresh_token })); } catch { this.saveSession(null); }
+  }
+  async isTeacher() {
+    if (!this.session) return false;
+    try { return (await this.rest("rpc/is_teacher", { method: "POST", body: {} })) === true; } catch { return false; }
+  }
+  async signOut() {
+    const s = this.session;
+    this.saveSession(null);
+    if (s) fetch(`${this.url}/auth/v1/logout`, { method: "POST", headers: { apikey: this.key, Authorization: `Bearer ${s.access_token}` } }).catch(() => {});
   }
   shelves() { return this.rest("shelves?select=id,name,description,sort&order=sort.asc,created_at.asc"); }
   async createShelf({ name, description }) {
@@ -59,9 +110,11 @@ class SharedStore {
   }
   async vote(id) { if (voted(id)) return; await this.rest("rpc/vote_request", { method: "POST", body: { rid: id } }); markVoted(id); }
   async upload(path, blob, type) {
+    await this.fresh();
     const r = await fetch(`${this.url}/storage/v1/object/${this.bucket}/${path}`, {
       method: "POST", body: blob, headers: this.headers({ "Content-Type": type, "x-upsert": "false", "cache-control": "31536000" }),
     });
+    if (r.status === 401 || r.status === 403) throw new Error(DENIED);
     if (!r.ok) throw new Error(`The video couldn't be uploaded (${r.status}).`);
   }
   async publish({ shelf_id, subject_id, title, topic, blob, thumb, seconds, request_id }, onStep = () => {}) {
@@ -83,6 +136,11 @@ class SharedStore {
 const TABLES = ["shelves", "subjects", "videos", "requests", "files"];
 class LocalStore {
   constructor(seed) { this.mode = "local"; this.seed = seed; this.urls = new Map(); }
+  // this browser only: no accounts, the person at the computer is the teacher
+  get email() { return ""; }
+  async signIn() { return true; }
+  async isTeacher() { return true; }
+  async signOut() {}
   db() {
     return (this._db ||= new Promise((ok, no) => {
       const q = indexedDB.open("liberty-shelf", 1);
@@ -166,7 +224,7 @@ class LocalStore {
 /** The store for this page: shared when shelf-config.json is filled in, else this browser only. */
 export async function openStore(seed) {
   let cfg = {};
-  try { cfg = await (await fetch("shelf-config.json", { cache: "no-store" })).json(); } catch { /* no config: local */ }
+  try { cfg = await (await fetch(asset("shelf-config.json"), { cache: "no-store" })).json(); } catch { /* no config: local */ }
   if (cfg.supabaseUrl && cfg.supabaseAnonKey) return new SharedStore(cfg);
   return new LocalStore(seed);
 }

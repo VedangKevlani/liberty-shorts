@@ -13,8 +13,8 @@ const TINTS = ["a", "b", "c", "d", "e"];
 export class Shelves {
   /** store: from openStore(); creator: may this device make videos; suggest(subjectName) -> topic ideas;
    *  onMake(topic, {shelf_id, subject_id, request_id}) opens the maker with the topic filled in. */
-  constructor(store, { creator, suggest = () => [], onMake = () => {} }) {
-    Object.assign(this, { store, creator, suggest, onMake });
+  constructor(store, { creator, suggest = () => [], onMake = () => {}, notice = "" }) {
+    Object.assign(this, { store, creator, suggest, onMake, notice });
     this.cache = { shelves: null };
     this.bindDialogs();
   }
@@ -235,6 +235,7 @@ export class Shelves {
   }
 
   localNote() {
+    if (this.notice) return `<p class="local-note">${esc(this.notice)}</p>`;
     return this.store.mode === "local"
       ? `<p class="local-note">These shelves are only on this computer for now. When the shared shelf is switched on, everyone will see the same videos.</p>` : "";
   }

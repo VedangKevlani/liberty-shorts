@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#F2F3EF">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230A6AA6'/%3E%3Cpath d='M12 9.5v13l10.5-6.5z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
-// Phones and tablets only get the shelves (making a video crashes their browsers). Decided before anything loads,
-// with the same test as src/device.js, so those devices never register the service worker below.
+// Videos are made only in the studio (…/studio) on a computer: phones and tablets crash under the models. Decided
+// before anything loads, with the same test as src/device.js, so other pages never register the service worker below.
 (function () {
   var n = navigator, ua = n.userAgent || "", mm = function (q) { return window.matchMedia && matchMedia(q).matches; };
   var hand = !!(n.userAgentData && n.userAgentData.mobile) ||
@@ -17,7 +17,9 @@
     (/Macintosh/.test(ua) && n.maxTouchPoints > 1) || (mm("(pointer: coarse)") && !mm("(any-pointer: fine)"));
   document.documentElement.classList.add(hand ? "handheld" : "computer");
   // credentialless: shelf videos and pictures come from the shelf's file storage on another site
-  window.coi = { shouldRegister: function () { return !hand; }, coepCredentialless: function () { return true; }, quiet: true };
+  // only the studio (…/studio) makes videos and needs the service worker
+  var studio = /\/studio\/?(index\.html)?$/.test(location.pathname);
+  window.coi = { shouldRegister: function () { return studio && !hand; }, coepCredentialless: function () { return true; }, quiet: true };
 })();
 </script>
 <!-- cross-origin isolation on static hosts (GitHub Pages can't set headers): enables fast multi-threaded voice -->
@@ -41,11 +43,27 @@
     <nav class="tabs" aria-label="Main">
       <a href="#/shelf/pep" id="navShelf">Shelves</a>
       <a href="#/make" id="navMake" class="make-only">Make a video</a>
+      <button type="button" class="tab-btn" id="signOut" hidden>Sign out</button>
     </nav>
   </div>
 </header>
 
 <main class="page" id="main" tabindex="-1">
+  <!-- ============================================================ studio sign-in (teachers) -->
+  <section class="signin" id="signinView" hidden aria-labelledby="signinTitle">
+    <h1 id="signinTitle" class="shelf-title">Teacher sign-in</h1>
+    <p class="shelf-sub">The studio is where teachers make videos for the shelves. Sign in with the account you were given.</p>
+    <form id="signinForm" class="signin-card" novalidate>
+      <label class="field-label" for="siEmail">Email</label>
+      <input id="siEmail" class="inp" type="email" autocomplete="username" required>
+      <label class="field-label" for="siPass">Password</label>
+      <input id="siPass" class="inp" type="password" autocomplete="current-password" required>
+      <p class="form-err" id="siErr" role="alert"></p>
+      <button type="submit" class="btn primary wide" id="siGo">Sign in</button>
+    </form>
+    <p class="dl-note">Just want to watch? <a href="../">Go to the shelves</a>. No sign-in needed.</p>
+  </section>
+
   <!-- ============================================================ shelves (every device) -->
   <section class="shelf-view" id="shelfView" hidden aria-live="polite"></section>
 

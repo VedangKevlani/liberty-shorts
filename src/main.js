@@ -8,6 +8,7 @@ import { Player } from "./player.js";
 import { PlayerUI } from "./ui.js";
 import { makeLesson, EST } from "./lesson.js";
 import { exportMP4, Exporter } from "./export.js";
+import { asset, STUDIO } from "./paths.js";
 import { loadWords } from "./words.js";
 import { WaitingRoom } from "./wait.js";
 import { checkText } from "./safety.js";
@@ -33,6 +34,10 @@ let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
 let store, shelves, publish, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
 const handheld = isHandheld();
 const able = canCreate();
+// Videos are made only on the studio page (…/studio), on a computer, by a signed-in teacher. The main page is the
+// shelves, for everyone.
+let teacher = false;
+const maker = () => STUDIO && !handheld && teacher;
 const ui = new PlayerUI();
 const wait = new WaitingRoom();
 window.__app.wait = wait;
@@ -82,7 +87,7 @@ async function startMaker() {
     $("readiness").hidden = true;
     return;
   }
-  await loadWords("words.txt");
+  await loadWords(asset("words.txt"));
   log(`blocks available: ${AVAILABLE.join(", ")}`);
   planner = new Planner(AVAILABLE);
   voice = new Voice();
@@ -380,12 +385,16 @@ function route() {
   const h = location.hash || "";
   const m = h.match(/^#\/shelf\/(.+)$/);
   let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : null;
-  if (!page || (page === "make" && handheld)) page = handheld ? "shelf" : "make";   // home: the shelf on phones and tablets
+  // the studio on a computer, not signed in: only the sign-in form (nothing else loads)
+  const signIn = STUDIO && !handheld && !teacher;
+  $("signinView").hidden = !signIn;
+  if (signIn) { $("makeView").hidden = true; $("shelfView").hidden = true; document.title = "Teacher sign-in · Liberty Shorts"; $("siEmail").focus(); return; }
+  if (!page || (page === "make" && !maker())) page = maker() ? "make" : "shelf";   // home: the maker in the studio, else the shelf
   const makeOn = page === "make";
   $("makeView").hidden = !makeOn; $("shelfView").hidden = makeOn;
   $("navMake").removeAttribute("aria-current"); $("navShelf").removeAttribute("aria-current");
   $(makeOn ? "navMake" : "navShelf").setAttribute("aria-current", "page");
-  document.title = makeOn ? "Make a video · Liberty Shorts" : "Shelves · Liberty Shorts";
+  document.title = `${makeOn ? "Make a video" : "Shelves"}${STUDIO ? " · Studio" : ""} · Liberty Shorts`;
   if (makeOn) { startMaker(); return; }
   if (page === "shelves") shelves.showList();
   else shelves.showShelf(m ? decodeURIComponent(m[1]) : "pep");
@@ -394,15 +403,42 @@ function route() {
 }
 
 async function boot() {
-  try { pep = await (await fetch("pep.json")).json(); } catch { /* suggestions are optional */ }
+  try { pep = await (await fetch(asset("pep.json"))).json(); } catch { /* suggestions are optional */ }
   const seed = [{ id: "pep", name: "PEP", description: "Short video lessons for the Primary Exit Profile, grades 4 to 6.", sort: 1,
     subjects: pep.subjects.filter((s) => s.pep).map((s) => s.name) }];
   if (!seed[0].subjects.length) seed[0].subjects = ["Mathematics", "Science", "Social Studies", "Language Arts"];
   store = await openStore(seed);
   window.__app.store = store;
-  log(`device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
+  log(`page: ${STUDIO ? "studio" : "shelves"}; device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
+  if (STUDIO && !handheld) teacher = await store.isTeacher();   // still signed in from before?
+  const showNav = () => {
+    $("navMake").hidden = !maker();
+    $("signOut").hidden = !(teacher && store.mode === "shared");
+    $("signOut").title = store.email ? `Signed in as ${store.email}` : "";
+    $("navShelf").hidden = STUDIO && !handheld && !teacher;
+  };
+  showNav();
+  $("signinForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("siEmail").value, pass = $("siPass").value;
+    $("siErr").textContent = "";
+    if (!email.trim() || !pass) { $("siErr").textContent = "Type your email and password."; return; }
+    $("siGo").disabled = true; $("siGo").textContent = "Signing in…";
+    try {
+      teacher = await store.signIn(email, pass);
+      if (!teacher) { $("siErr").textContent = "That account isn't on the teachers list. Ask the site owner to add it."; return; }
+      $("siPass").value = "";
+      shelves.creator = able.ok; showNav();
+      log(`signed in as a teacher (${store.email})`);
+      location.hash = "#/make"; route();
+    } catch (err) { $("siErr").textContent = errText(err); }
+    finally { $("siGo").disabled = false; $("siGo").textContent = "Sign in"; }
+  });
+  // signing out reloads the page, so the models (if any were loaded) are let go too
+  $("signOut").addEventListener("click", async () => { await store.signOut(); location.hash = ""; location.reload(); });
   const suggest = (name) => (pep.subjects.find((s) => s.name.toLowerCase() === name.toLowerCase())?.topics || []).map((t) => t.title);
-  shelves = new Shelves(store, { creator: able.ok, suggest, onMake: (topic, ctx) => {
+  shelves = new Shelves(store, { creator: maker() && able.ok, suggest,
+    notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "", onMake: (topic, ctx) => {
     forShelf = { topic, ...ctx };
     location.hash = "#/make";
     $("topic").value = topic;

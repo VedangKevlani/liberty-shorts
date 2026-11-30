@@ -15,7 +15,8 @@ createServer(async (req, res) => {
     if (p.endsWith("/")) p += "index.html";
     const file = normalize(join(ROOT, p));
     if (!file.startsWith(normalize(ROOT))) { res.writeHead(403).end(); return; }
-    await stat(file);
+    // a folder without its trailing slash (…/studio): redirect, as GitHub Pages does
+    if ((await stat(file)).isDirectory()) { res.writeHead(301, { Location: p + "/" }).end(); return; }
     res.writeHead(200, {
       "Content-Type": TYPES[extname(file)] || "application/octet-stream",
       "Cross-Origin-Opener-Policy": "same-origin",

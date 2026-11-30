@@ -4,6 +4,7 @@
 // the device: the file is handed straight to the student as a download.
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
 import { buildBlock } from "../../design-lab/src/hf/runtime.js";
+import { asset } from "./paths.js";
 
 const W = 1280, H = 720;
 let CSS = null;
@@ -16,10 +17,10 @@ async function toDataURL(url) {
 /** All the CSS a scene needs, with fonts inlined (an SVG image can't load external files). */
 async function sceneCSS() {
   if (CSS) return CSS;
-  let tokens = await (await fetch("tokens.css")).text();
-  for (const m of [...tokens.matchAll(/url\("(fonts\/[^"]+)"\)/g)]) tokens = tokens.replace(m[0], `url("${await toDataURL(m[1])}")`);
-  const lab = await (await fetch("lab.css")).text();
-  const app = await (await fetch("scene.css")).text();
+  let tokens = await (await fetch(asset("tokens.css"))).text();
+  for (const m of [...tokens.matchAll(/url\("(fonts\/[^"]+)"\)/g)]) tokens = tokens.replace(m[0], `url("${await toDataURL(asset(m[1]))}")`);
+  const lab = await (await fetch(asset("lab.css"))).text();
+  const app = await (await fetch(asset("scene.css"))).text();
   CSS = (tokens + lab + app).replace(/html, body \{[^}]*\}/, "");
   return CSS;
 }

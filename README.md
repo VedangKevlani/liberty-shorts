@@ -1,6 +1,6 @@
 # Liberty Shorts
 
-Type a topic, get a one-minute narrated, animated video lesson, and download it as an MP4. Made for students aged 8 to 12.
+One-minute narrated, animated video lessons for students aged 8 to 12, on shelves anyone can watch.
 
 **Use it:** https://vedangkevlani.github.io/liberty-shorts/
 
@@ -8,7 +8,8 @@ Made by Vedang Kevlani, Computer Studies Teacher.
 
 ## How it works
 
-Everything runs in the student's browser. There is no server, no account, and nothing is uploaded or stored online.
+Videos are made in the browser of the person making them. There is no server of our own and no account. Only videos added
+to a shelf, and video requests, are stored online (in Supabase), with no personal information.
 
 - **Lesson writer:** Qwen3 through [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Computers with built-in
   graphics use Qwen3-1.7B; computers with a separate graphics card or an Apple chip use Qwen3-4B.
@@ -23,11 +24,21 @@ the browser's address bar keeps them stored permanently.
 
 **Needs:** a recent Chrome or Edge on a computer with WebGPU.
 
+## Two pages
+
+- **The shelves** (the main address): for everyone, on any device. Watch videos, ask for ones that aren't there
+  yet, and press "Me too" on other people's requests. Nothing heavy runs here.
+- **The studio** (a separate address, shared with teachers): where videos are made, on a laptop or desktop computer. It also
+  has the teacher tools on the shelves: "Make it" for a request, add a subject, make a new shelf. It isn't linked
+  from the main page, asks search engines not to list it, and needs a teacher sign-in. On a phone or tablet the
+  studio shows the shelves only, because making a video crashes their browsers.
+
+In the studio, a lesson can be written three ways: the app writes it (slowest), from your notes, or "I'll write
+it" (a short form; no AI at all, about a minute from button to MP4).
+
 ## Shelves
 
-Phones and tablets can't make videos (their browsers crash under the models), so they get the **shelves** only:
-watch videos, and ask for ones that aren't there yet. Laptops and desktops can also make videos, make requested
-videos ("Make it"), put them on a shelf, add subjects (headings) and make new shelves. Each subject shows 3 videos,
+Each subject on a shelf is a heading. Each subject shows 3 videos,
 then 3 more each time someone presses "Load more".
 
 **Safety.** Every topic, request, title, subject and shelf name goes through fixed safety rules (`src/safety.js`), and
@@ -47,6 +58,12 @@ are stored.
 **Keeping it awake.** Supabase pauses free projects after 7 days without activity.
 `.github/workflows/keepalive.yml` reads the shelf every 3 days. If a run fails, GitHub emails you; restore the
 project from the Supabase dashboard.
+
+**The teacher lock (once).** After `setup.sql`, run `supabase/lock.sql` the same way. From then on, only signed-in
+teachers on the teachers list can add shelves, subjects and videos or upload files. Students can still watch, ask
+for videos and vote. To add a teacher: in Authentication > Users, add a user with their email and a password and
+tick "Auto Confirm User"; then in the SQL Editor run `insert into teachers (email) values ('their email, in lower
+case');`. Also turn off "Allow new users to sign up" under Authentication > Sign In / Providers.
 
 **Removing something unsuitable.** In Supabase, open Table Editor, find the row (videos, requests, subjects or
 shelves), and tick `hidden`. It disappears from the site at once.
