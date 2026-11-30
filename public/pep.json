@@ -1,0 +1,108 @@
+{
+  "source": "Jamaica National Standards Curriculum (NSC), Grades 4-6, Ministry of Education (pep.moey.gov.jm)",
+  "subjects": [
+    {
+      "id": "maths", "name": "Mathematics", "pep": true,
+      "topics": [
+        { "grade": 4, "title": "Place value: knowing the value of a number" },
+        { "grade": 4, "title": "Sets and how to sort them" },
+        { "grade": 4, "title": "Fractions in real life" },
+        { "grade": 4, "title": "Measuring length: choosing the right unit" },
+        { "grade": 4, "title": "Measuring mass" },
+        { "grade": 4, "title": "Lines and angles" },
+        { "grade": 4, "title": "Comparing geometric shapes" },
+        { "grade": 4, "title": "Collecting and showing data in bar graphs" },
+        { "grade": 4, "title": "Multiplying and dividing large numbers" },
+        { "grade": 4, "title": "Adding and subtracting fractions" },
+        { "grade": 4, "title": "Improper fractions and mixed numbers" },
+        { "grade": 4, "title": "Length and area: what is the difference?" },
+        { "grade": 4, "title": "Number patterns" },
+        { "grade": 4, "title": "Using letters for unknown numbers" },
+        { "grade": 4, "title": "Finding the mean" },
+        { "grade": 4, "title": "Properties of prisms" },
+        { "grade": 6, "title": "Set symbols and Venn diagrams" },
+        { "grade": 6, "title": "Prime numbers and factors" },
+        { "grade": 6, "title": "Multiplying and dividing fractions" },
+        { "grade": 6, "title": "Multiplying mixed numbers" },
+        { "grade": 6, "title": "Ratio" },
+        { "grade": 6, "title": "Perimeter, area and volume formulae" },
+        { "grade": 6, "title": "Symmetry in plane shapes" },
+        { "grade": 6, "title": "Properties of solid shapes" },
+        { "grade": 6, "title": "Measuring and drawing angles" },
+        { "grade": 6, "title": "The Cartesian plane" },
+        { "grade": 6, "title": "Solving simple equations" },
+        { "grade": 6, "title": "Money: budgeting and discounts" },
+        { "grade": 6, "title": "Probability" }
+      ]
+    },
+    {
+      "id": "science", "name": "Science", "pep": true,
+      "topics": [
+        { "grade": 4, "title": "What are living things?" },
+        { "grade": 4, "title": "What plants and animals need" },
+        { "grade": 4, "title": "External features of plants and animals" },
+        { "grade": 4, "title": "The sense organs" },
+        { "grade": 4, "title": "Caring for your sense organs" },
+        { "grade": 4, "title": "Solids, liquids and gases" },
+        { "grade": 4, "title": "Water: why life needs it" },
+        { "grade": 4, "title": "Making water safe to drink" },
+        { "grade": 4, "title": "Properties and uses of air" },
+        { "grade": 4, "title": "Air pollution" },
+        { "grade": 5, "title": "Forces and simple machines" },
+        { "grade": 5, "title": "Levers" },
+        { "grade": 6, "title": "Caring for the environment" },
+        { "grade": 6, "title": "How light behaves" },
+        { "grade": 6, "title": "How sound behaves" },
+        { "grade": 6, "title": "Properties of common materials" },
+        { "grade": 6, "title": "Reversible and irreversible changes" },
+        { "grade": 6, "title": "Body systems and how they work" },
+        { "grade": 6, "title": "Mixtures and separating them" },
+        { "grade": 6, "title": "A balanced diet" },
+        { "grade": 6, "title": "Using medicines and drugs safely" }
+      ]
+    },
+    {
+      "id": "social", "name": "Social Studies", "pep": true,
+      "topics": [
+        { "grade": 4, "title": "The Taíno: Jamaica's first people" },
+        { "grade": 4, "title": "Cultural practices of Jamaica's ethnic groups" },
+        { "grade": 4, "title": "People who helped shape Jamaica" },
+        { "grade": 4, "title": "Reading maps and Jamaica's physical features" },
+        { "grade": 4, "title": "Jamaica's parishes and counties" },
+        { "grade": 4, "title": "Community government and my responsibilities" },
+        { "grade": 4, "title": "How weather affects what we do" },
+        { "grade": 4, "title": "Why Earth is special in the Solar System" },
+        { "grade": 4, "title": "Why plants are important to people" },
+        { "grade": 4, "title": "Keeping my community clean" },
+        { "grade": 6, "title": "Preserving Caribbean culture" },
+        { "grade": 6, "title": "Jamaica's road to independence" },
+        { "grade": 6, "title": "Mountains and people" },
+        { "grade": 6, "title": "Continents and oceans" },
+        { "grade": 6, "title": "How national decisions are made" },
+        { "grade": 6, "title": "What controls climate" },
+        { "grade": 6, "title": "Earth's movements: day, night and seasons" },
+        { "grade": 6, "title": "Human activities and the atmosphere" },
+        { "grade": 6, "title": "Caribbean cooperation (CARICOM)" }
+      ]
+    },
+    {
+      "id": "language", "name": "Language Arts", "pep": true,
+      "topics": [
+        { "grade": 4, "title": "Writing with the RAFT plan" },
+        { "grade": 6, "title": "Making inferences when you read" },
+        { "grade": 6, "title": "Summarising what you hear or read" },
+        { "grade": 6, "title": "Persuasive techniques" },
+        { "grade": 6, "title": "Standard Jamaican English and Jamaican Creole: code-switching" }
+      ]
+    },
+    { "id": "visual-arts", "name": "Visual Arts", "pep": false, "topics": [] },
+    { "id": "music", "name": "Music", "pep": false, "topics": [] },
+    { "id": "drama", "name": "Drama", "pep": false, "topics": [] },
+    { "id": "pe", "name": "Physical Education", "pep": false, "topics": [] },
+    { "id": "re", "name": "Religious Education", "pep": false, "topics": [] },
+    { "id": "spanish", "name": "Spanish", "pep": false, "topics": [] },
+    { "id": "tech", "name": "Resource and Technology", "pep": false, "topics": [] },
+    { "id": "civics", "name": "Civics", "pep": false, "topics": [] },
+    { "id": "hfle", "name": "Health and Family Life Education", "pep": false, "topics": [] }
+  ]
+}

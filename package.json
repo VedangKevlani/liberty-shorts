@@ -1,0 +1,18 @@
+{
+  "name": "liberty-shorts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "0.2.89",
+    "esbuild": "0.28.2",
+    "kokoro-js": "1.2.1",
+    "mp4-muxer": "5.2.2"
+  },
+  "devDependencies": {
+    "coi-serviceworker": "^0.1.7"
+  }
+}

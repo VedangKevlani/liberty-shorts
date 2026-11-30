@@ -1,0 +1,6 @@
+/* A scene root built by buildBlock (the design lab's lab.css styles #root.lab-root; here a scene is a class). */
+.scene-root { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: hidden;
+  background: var(--ground); color: var(--ink); display: none; }
+.scene-root.on { display: block; }
+.scene-root * { margin: 0; padding: 0; box-sizing: border-box; }
+.scene-root { font-family: var(--font-text); -webkit-font-smoothing: antialiased; }

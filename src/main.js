@@ -1,0 +1,250 @@
+// Liberty Shorts: everything runs in this tab. Planner (WebLLM, GPU) + voice (Kokoro, GPU) + the design lab's blocks.
+import { BLOCKS } from "../../design-lab/src/hf/blocks/index.js";
+import { BLOCK_META } from "../../design-lab/src/core/catalog.js";
+import * as EXTRA from "./blocks-extra.js";
+import { Planner, errText } from "./planner.js";
+import { Voice, VOICES } from "./voice.js";
+import { Player } from "./player.js";
+import { PlayerUI } from "./ui.js";
+import { makeLesson, EST } from "./lesson.js";
+import { exportMP4 } from "./export.js";
+import { loadWords } from "./words.js";
+import { WaitingRoom } from "./wait.js";
+
+// the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
+for (const [id, fn] of Object.entries(EXTRA)) if (!BLOCKS[id]) BLOCKS[id] = fn;
+// three_object draws with WebGL: the MP4 rasterizer (DOM -> SVG image) cannot capture a canvas, so it is left out
+const AVAILABLE = Object.keys(BLOCKS).filter((b) => BLOCK_META[b] && b !== "three_object");
+
+const $ = (id) => document.getElementById(id);
+const IDEAS = ["Why volcanoes erupt", "How rainbows form", "What fractions are", "How bees make honey",
+  "Why we have day and night", "What makes thunder"];
+const logLines = [];
+const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"); console.log("[lesson]", m); };
+window.__app = { log: logLines };
+
+let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
+const ui = new PlayerUI();
+const wait = new WaitingRoom();
+window.__app.wait = wait;
+const progress = { brain: 0, voice: 0, brainDone: false, voiceDone: false };
+
+/* ------------------------------------------------------------------ readiness */
+function renderReadiness() {
+  const done = progress.brainDone && progress.voiceDone;
+  // the lesson writer is ~12x the size of the voice, so weight the bar by bytes
+  const frac = done ? 1 : (progress.brain * 0.93 + progress.voice * 0.07);
+  $("readyBar").style.width = `${Math.round(frac * 100)}%`;
+  $("readyPct").textContent = done ? "" : `${Math.round(frac * 100)}%`;
+  $("readiness").classList.toggle("done", done);
+  $("go").disabled = !done || busy;
+  $("hear").disabled = !progress.voiceDone;
+  $("go").querySelector(".go-label").textContent = done ? (busy ? "Making…" : "Make my video") : "Getting ready…";
+}
+
+function unsupported() {
+  if (!("gpu" in navigator)) return "It doesn't support WebGPU, which the lesson writer needs.";
+  if (!("VideoEncoder" in window)) return "It can't make video files.";
+  return null;
+}
+
+async function setup() {
+  IDEAS.forEach((t) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = t;
+    b.onclick = () => { $("topic").value = t; $("topic").focus(); };
+    $("ideas").appendChild(b);
+  });
+  Object.entries(VOICES).forEach(([id, name], i) => {
+    $("voices").insertAdjacentHTML("beforeend",
+      `<label><input type="radio" name="voice" value="${id}" ${i === 0 ? "checked" : ""}><span>${name}</span></label>`);
+  });
+  renderReadiness();
+  const why = unsupported() || (!(await navigator.gpu.requestAdapter()) && "No graphics chip was found that WebGPU can use.");
+  if (why) {
+    $("unsupported").hidden = false; $("unsupportedWhy").textContent = why;
+    $("readiness").hidden = true;
+    return;
+  }
+  await loadWords("words.txt");
+  log(`blocks available: ${AVAILABLE.join(", ")}`);
+  planner = new Planner(AVAILABLE);
+  voice = new Voice();
+
+  // Ask the browser to keep the downloaded models (2.4 GB) permanently, so they aren't evicted when space runs low.
+  // Chrome/Edge grant this silently for installed apps and often-visited sites; it's a no-op where unsupported.
+  navigator.storage?.persist?.().then((ok) => log(`permanent storage: ${ok ? "granted" : "not granted (models may be cleared if the disk fills up)"}`)).catch(() => {});
+
+  // One thing at a time on the graphics chip: the voice (small, ~10 s) first, then the lesson writer. Loading both
+  // at once, then hammering the chip for minutes, coincided with whole-laptop crashes on an Iris Xe test machine.
+  const tv = performance.now();
+  const files = {};
+  // WebGPU: ~1x real time on an Iris Xe laptop; WASM (q8, 4 threads) measured ~4x slower than real time
+  const device = (await navigator.gpu.requestAdapter()) ? "webgpu" : "wasm";
+  const voiceReady = voice.load({ device, dtype: device === "webgpu" ? "fp32" : "q8", voice: "af_heart", onProgress: (p) => {
+    if (p.file && p.total) files[p.file] = [p.loaded || 0, p.total];
+    const v = Object.values(files), got = v.reduce((a, x) => a + x[0], 0), all = v.reduce((a, x) => a + x[1], 0);
+    if (all) { progress.voice = got / all; renderReadiness(); }
+  } }).then((info) => {
+    progress.voiceDone = true; renderReadiness();
+    log(`voice ready in ${((performance.now() - tv) / 1000).toFixed(1)} s (warm-up ${info.warm_ms} ms)`);
+  }).catch((e) => { $("readyText").textContent = "The voice couldn't start (" + errText(e) + "). Reload the page to try again."; log("voice error: " + errText(e)); });
+  await voiceReady.catch(() => {});
+  const tb = performance.now();
+  let cached = true;
+  planner.load((p) => {
+    if (p.progress < 1 && /Fetching/i.test(p.text || "")) cached = false;
+    progress.brain = p.progress || 0; renderReadiness();
+    if (cached && p.progress < 1) $("readyText").textContent = "Starting up…";
+  }).then(() => {
+    progress.brainDone = true; renderReadiness();
+    log(`lesson writer ready in ${((performance.now() - tb) / 1000).toFixed(1)} s (${planner.model})`);
+    (planner.startLog || []).forEach((n) => log(n));
+  }).catch((e) => { $("readyText").textContent = "The lesson writer couldn't start (" + errText(e) + "). Close other tabs using Liberty Shorts and reload the page."; (planner.startLog || []).forEach((n) => log(n)); log("brain error: " + errText(e)); });
+
+}
+
+/* ------------------------------------------------------------------ voice preview */
+const previews = {};
+$("hear").addEventListener("click", async () => {
+  const id = document.querySelector("input[name=voice]:checked").value;
+  $("hear").disabled = true;
+  try {
+    if (!previews[id]) previews[id] = await voice.say("Hi! I'll be your narrator. Let's learn something amazing.", id);
+    const a = previews[id];
+    const ac = (player && player.ac) || (window.__previewAC ||= new AudioContext());
+    const b = ac.createBuffer(1, a.samples.length, a.rate);
+    b.copyToChannel(a.samples, 0);
+    const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.start();
+  } finally { $("hear").disabled = false; }
+});
+
+/* ------------------------------------------------------------------ make a lesson */
+async function make(topic) {
+  if (busy) return;
+  busy = true; lastVideo = null; lastTopic = topic;
+  renderReadiness();
+  document.body.classList.add("has-lesson");
+  $("lesson").hidden = false; $("again").hidden = true;
+  $("lessonTitle").textContent = topic;
+  $("dl").disabled = true; $("dlLabel").textContent = "Download video"; $("dlBar").style.width = "0%";
+  $("dlState").textContent = "It will be ready to download when the lesson is finished.";
+  if (!player) { player = new Player($("stage"), { onState: (ev) => onState(ev) }); ui.attach(player); }
+  else player.reset();
+  ui.reset(topic);
+  $("player").hidden = true; $("yourGuess").hidden = true;
+  wait.open(topic, () => { wait.close(); $("player").hidden = false; player.start(); $("player").focus({ preventScroll: true }); });
+  $("lesson").scrollIntoView({ behavior: "smooth", block: "start" });
+  const voiceId = document.querySelector("input[name=voice]:checked").value;
+  const t0 = performance.now();
+  log(`--- "${topic}" (voice ${voiceId})`);
+
+  // Time estimate and safe start. Writing then voicing run one after the other; playback may start once the voiced
+  // part ahead covers the time to voice the rest (plus a margin), like a video stream's buffer.
+  const st = { phase: "notes", tokens: 0, sentences: EST.sentences, voicedSent: 0, sentMs: 0, sentAudio: 0, ready: false };
+  const perSentence = () => (st.voicedSent ? st.sentMs / st.voicedSent / 1000 : 2.6);
+  const audioPerSentence = () => (st.voicedSent ? st.sentAudio / st.voicedSent : EST.sentenceS);
+  const needAhead = () => (st.sentences - st.voicedSent) * perSentence() * 1.2 + 2;
+  const voiceToStart = () => {   // seconds of voicing until the safe-start rule holds
+    const x = Math.max(0, (needAhead() - player.readyEnd) / (audioPerSentence() + perSentence() * 1.2));
+    return Math.ceil(x) * perSentence() + 1;
+  };
+  const updateETA = () => {
+    const tps = planner.tps || 6;
+    let left;
+    if (st.phase === "notes") left = Math.max(0, EST.notesTokens - st.tokens) / tps + EST.lessonTokens / tps + 4 + voiceToStart();
+    else if (st.phase === "script") left = Math.max(0, EST.lessonTokens - st.tokens) / tps + 2 + voiceToStart();
+    else left = voiceToStart();
+    wait.setETA(left);
+    const f = st.phase === "notes" ? 0.03 + 0.17 * Math.min(1, st.tokens / EST.notesTokens)
+      : st.phase === "script" ? 0.2 + 0.4 * Math.min(1, st.tokens / EST.lessonTokens)
+      : 0.6 + 0.4 * Math.min(1, 1 - left / Math.max(1, voiceToStart() + st.voicedSent * perSentence()));
+    wait.setProgress(f);
+    ui.setProgress(f);
+  };
+  const startWhenSafe = (all) => {
+    if (st.ready) return;
+    if (all || (st.phase === "voice" && player.readyEnd >= needAhead())) {
+      log(`ready to watch: ${player.readyEnd.toFixed(1)} s voiced, ~${needAhead().toFixed(1)} s of voicing left (${perSentence().toFixed(1)} s/sentence)`);
+      st.ready = true;
+      wait.ready();   // the student presses Watch when they like (a game isn't yanked away mid-move)
+    }
+  };
+  updateETA();
+  try {
+    const lesson = await makeLesson({
+      topic, planner, voice, voiceId,
+      hooks: {
+        onLog: log,
+        onPhase: (phase, info) => {
+          st.phase = phase; st.tokens = 0; wait.setPhase(phase);
+          if (info && info.sentences) st.sentences = info.sentences;
+          ui.setStep({ notes: "Reading up on your topic…", script: "Writing the lesson…", voice: "Recording the voice…" }[phase]);
+          updateETA();
+        },
+        onTokens: (phase, n) => { st.tokens = n; if (n % 8 === 0) updateETA(); },
+        onNotes: (notes) => wait.setNotes(notes),
+        onPlan: (plan) => { $("lessonTitle").textContent = plan.title; },
+        onChapter: (k, state, extra) => ui.chapterState(k, state, extra),
+        onSentence: (s) => { st.voicedSent++; st.sentMs += s.ms; st.sentAudio += s.audio_s; updateETA(); },
+        onScene: (scene, done) => { done(player.add(scene)); startWhenSafe(scene.k === 6); },
+      },
+    });
+    window.__app.lesson = lesson;
+    log(`lesson planned and voiced in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    $("dlState").textContent = "Making the video file…";
+    const v = await exportMP4(lesson, { onProgress: (f) => {
+      $("dlBar").style.width = `${Math.round(f * 100)}%`;
+      $("dlState").textContent = `Making the video file… ${Math.round(f * 100)}%`;
+    } });
+    const slug = (lesson.outline.title || topic).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson";
+    lastVideo = { ...v, name: slug };
+    window.__app.video = { ms: v.ms, size: v.blob.size, seconds: v.seconds, video: v.video, audio: v.audio };
+    log(`MP4 ready: ${(v.blob.size / 1e6).toFixed(1)} MB, ${v.seconds.toFixed(1)} s of video, made in ${(v.ms / 1000).toFixed(1)} s (${v.video}, ${v.audio})`);
+    log(`video ready ${((performance.now() - t0) / 1000).toFixed(1)} s after pressing the button`);
+    $("dl").disabled = false; $("dlLabel").textContent = `Download video · ${(v.blob.size / 1e6).toFixed(1)} MB`;
+    $("dlState").textContent = "Your video is ready.";
+  } catch (err) {
+    console.error(err);
+    log("error: " + (err && err.stack || errText(err)) + (err && err.details ? "\n  unverified: " + err.details.join("\n  ") : ""));
+    wait.close(); $("player").hidden = false;
+    const gpuLost = /device was lost|already been disposed/i.test(errText(err));
+    ui.failed(err && err.message === "UNVERIFIED"
+      ? "I couldn't make a lesson I'm sure is completely correct, so I didn't make the video. Try again, or word your topic a little differently."
+      : gpuLost
+        ? "This computer ran out of graphics memory. Close other tabs and apps, then reload the page and try again."
+        : `${errText(err)}. Try again, or try a different topic.`);
+    $("dlState").textContent = "No video this time.";
+  } finally {
+    busy = false; renderReadiness(); $("again").hidden = false;
+  }
+}
+
+function onState(ev) {
+  ui.onState(ev);
+  if (ev.type === "end" && wait.guess) {
+    $("yourGuess").textContent = `Your guess before the video: “${wait.guess}”. Was it right?`;
+    $("yourGuess").hidden = false;
+  }
+  if (ev.type === "end") { log(`played to the end: ${ev.length.toFixed(1)} s, ${ev.stalls} stalls`); window.__app.played = ev; }
+}
+
+$("ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const topic = $("topic").value.trim();
+  if (!topic) { $("topic").focus(); return; }
+  make(topic);
+});
+$("retry").addEventListener("click", () => lastTopic && make(lastTopic));
+$("again").addEventListener("click", () => { $("topic").value = ""; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+
+$("dl").addEventListener("click", () => {
+  if (!lastVideo) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(lastVideo.blob);
+  a.download = `${lastVideo.name}.mp4`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+});
+
+setup();
