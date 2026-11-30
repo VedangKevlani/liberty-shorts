@@ -64,6 +64,76 @@
       </button>
     </form>
 
+    <fieldset class="how" id="how">
+      <legend>How should the lesson be written?</legend>
+      <div class="how-opts" role="radiogroup">
+        <label><input type="radio" name="how" value="auto" checked><span><b>The app writes it</b><small>Just type a topic. Slowest: the computer works hardest.</small></span></label>
+        <label><input type="radio" name="how" value="notes"><span><b>From my notes</b><small>Paste your notes. Faster, and the facts are yours.</small></span></label>
+        <label><input type="radio" name="how" value="own"><span><b>I'll write it</b><small>Fill in a short form. Fastest: no AI writing at all.</small></span></label>
+      </div>
+    </fieldset>
+
+    <div class="how-panel" id="notesPanel" hidden>
+      <label class="field-label" for="myNotes">Your notes</label>
+      <textarea id="myNotes" class="inp area" rows="9" maxlength="2500" placeholder="KEY IDEA: A digit's value depends on its place in the number.
+WORDS:
+- digit: one of the symbols 0 to 9
+- place value: how much a digit is worth because of where it sits
+STEPS:
+1. Read the places from the right: ones, tens, hundreds, thousands.
+2. Find the place the digit is in.
+3. Multiply the digit by that place.
+EXAMPLE: In 4,372 the 3 is in the hundreds place, so it is worth 300.
+WHY IT MATTERS: Reading prices, like $1,250 for a bike.
+QUESTION: What is the value of the 5 in 6,518? | ANSWER: 500"></textarea>
+      <p class="dl-note">Any layout works. The headings in the example help the writer most. Up to 2,500 characters.</p>
+    </div>
+
+    <form class="how-panel own" id="ownPanel" hidden novalidate autocomplete="off">
+      <p class="dl-note">Each line you write is read out by the narrator, and a short version appears on screen as it's said. Keep sentences short and friendly, for ages 8 to 12.</p>
+      <div class="own-grid">
+        <div class="own-row wide"><label class="field-label" for="oTitle">Title on screen <span class="opt">(optional)</span></label><input id="oTitle" class="inp" maxlength="56" placeholder="Uses the topic if empty"></div>
+        <div class="own-row wide"><label class="field-label" for="oOpening">1 · Opening: a question or tiny story</label>
+          <textarea id="oOpening" class="inp area" rows="2" maxlength="240" placeholder="Why is the 7 in 8,275 worth more than the 7 in 87? It's all about where it sits!"></textarea></div>
+        <div class="own-row wide"><span class="field-label">2 · Key words (2 or 3)</span>
+          <div class="terms" id="oTerms">
+            <input class="inp" maxlength="30" placeholder="Word"><input class="inp" maxlength="140" placeholder="What it means">
+            <input class="inp" maxlength="30" placeholder="Word"><input class="inp" maxlength="140" placeholder="What it means">
+            <input class="inp" maxlength="30" placeholder="Word (optional)"><input class="inp" maxlength="140" placeholder="What it means">
+          </div></div>
+        <label class="own-maths wide" id="oMathsRow" hidden><input type="checkbox" id="oMaths"> Use the app's checked maths example for steps 3 to 5 <span class="opt">(every number is calculated exactly)</span></label>
+        <div class="own-row" data-nomaths><label class="field-label" for="oSteps">3 · How it works: 3 or 4 steps, one per line</label>
+          <textarea id="oSteps" class="inp area" rows="4" maxlength="600" placeholder="Read the places from the right: ones, tens, hundreds, thousands.
+Find the place the digit sits in.
+Multiply the digit by that place."></textarea></div>
+        <div class="own-row" data-nomaths><label class="field-label" for="oExample">4 · An example: 3 or 4 lines</label>
+          <textarea id="oExample" class="inp area" rows="4" maxlength="600" placeholder="Take the number 8,275.
+The 7 is in the tens place.
+So the 7 is worth 7 × 10 = 70."></textarea></div>
+        <div class="own-row wide" data-nomaths><span class="field-label">5 · Then show</span>
+          <div class="seg small-seg" role="radiogroup">
+            <label><input type="radio" name="oHook" value="mistake" checked><span>A common mistake</span></label>
+            <label><input type="radio" name="oHook" value="life"><span>A real-life case</span></label>
+          </div>
+          <div id="oMistakeRow" class="two">
+            <input id="oMistake" class="inp" maxlength="160" placeholder="The mistake: Many people think the 7 is worth just 7.">
+            <input id="oTruth" class="inp" maxlength="160" placeholder="What's true: Its place makes it worth 70.">
+          </div>
+          <textarea id="oLife" class="inp area" rows="3" maxlength="480" hidden placeholder="A bike costs $1,250.
+The 1 is in the thousands place.
+So it costs more than a thousand dollars."></textarea></div>
+        <div class="own-row" ><label class="field-label" for="oKey">6 · The big idea, in one sentence</label>
+          <input id="oKey" class="inp" maxlength="160" placeholder="A digit's value depends on its place."></div>
+        <div class="own-row"><label class="field-label" for="oQuestion">Closing question <span class="opt">(10 words max)</span></label>
+          <input id="oQuestion" class="inp" maxlength="80" placeholder="What is the value of the 5 in 6,518?">
+          <label class="field-label" for="oAnswer">Its answer <span class="opt">(not read out; used in the waiting-room quiz)</span></label>
+          <input id="oAnswer" class="inp" maxlength="60" placeholder="500"></div>
+      </div>
+      <p class="form-err" id="ownErr" role="alert"></p>
+    </form>
+
+    <div class="pics"><label class="field-label" for="theme">Pictures</label><select id="theme" class="inp"></select></div>
+
     <div class="readiness" id="readiness" role="status">
       <div class="ready-line"><span id="readyText">Getting ready for the first time. This takes a few minutes and only happens once.</span><span id="readyPct" class="pct"></span></div>
       <div class="meter" aria-hidden="true"><i id="readyBar"></i></div>
@@ -175,11 +245,11 @@
           <h3 class="panel-title">Add it to a shelf</h3>
           <div id="pubForm">
             <p class="dl-note">Everyone who visits the shelf can watch it, on any device.</p>
-            <label class="lab" for="pubShelf">Shelf</label>
+            <label class="field-label" for="pubShelf">Shelf</label>
             <select id="pubShelf" class="inp"></select>
-            <label class="lab" for="pubSubject">Subject</label>
+            <label class="field-label" for="pubSubject">Subject</label>
             <select id="pubSubject" class="inp"></select>
-            <label class="lab" for="pubTitle">Title</label>
+            <label class="field-label" for="pubTitle">Title</label>
             <input id="pubTitle" class="inp" maxlength="80">
             <p class="form-err" id="pubErr" role="alert"></p>
             <button type="button" id="pubGo" class="btn primary wide">Add to shelf</button>
@@ -208,11 +278,11 @@
   <div class="dlg-head"><h2 id="formTitle"></h2>
     <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
   <form id="shelfForm" novalidate autocomplete="off">
-    <div id="fSubjectRow"><label class="lab" for="fSubject">Subject</label><select id="fSubject" class="inp"></select></div>
-    <label class="lab" for="fText" id="fTextLabel"></label>
+    <div id="fSubjectRow"><label class="field-label" for="fSubject">Subject</label><select id="fSubject" class="inp"></select></div>
+    <label class="field-label" for="fText" id="fTextLabel"></label>
     <input id="fText" class="inp" maxlength="80" list="fIdeas" required>
     <datalist id="fIdeas"></datalist>
-    <div id="fDescRow"><label class="lab" for="fDesc">What's on it? (optional)</label><input id="fDesc" class="inp" maxlength="200"></div>
+    <div id="fDescRow"><label class="field-label" for="fDesc">What's on it? (optional)</label><input id="fDesc" class="inp" maxlength="200"></div>
     <p class="dl-note" id="fNote"></p>
     <p class="form-err" id="formErr" role="alert"></p>
     <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary" id="fSubmit"></button></div>
