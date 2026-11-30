@@ -211,3 +211,21 @@ body.has-lesson .composer.studio { margin-top: 20px; }
 .studio-side .voice { position: relative; }
 .studio-side #hear { position: absolute; top: auto; bottom: calc(100% - 2px); right: 0; margin: 0; height: 32px; padding: 0 10px; font-size: 14px; }
 .studio-side #hear svg { width: 16px; height: 16px; }
+
+/* shelf search, sort and subject filter */
+.shelf-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.search-box { position: relative; flex: 1 1 320px; min-width: 0; }
+.search-box svg { position: absolute; left: 14px; top: 50%; width: 20px; height: 20px; margin-top: -10px; fill: var(--ink-2); pointer-events: none; }
+.search-box input { width: 100%; height: 48px; border: 2px solid var(--rule); border-radius: 14px; background: #fff; padding: 0 14px 0 44px;
+  font: inherit; font-size: 17px; color: var(--ink); }
+.search-box input:focus { border-color: var(--primary); outline: none; }
+.sort-box { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ink-2); }
+.sort-box select { height: 48px; border: 2px solid var(--rule); border-radius: 12px; background: #fff; padding: 0 10px; font: inherit; font-size: 16px; color: var(--ink); }
+.jump .chip { border: 2px solid transparent; cursor: pointer; }
+.jump .chip.all { background: var(--ground-2); color: var(--ink); }
+.jump .chip[aria-pressed="true"] { border-color: currentColor; box-shadow: none; }
+.jump .chip.all[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.shelf-status { margin: 4px 0 0; font-size: 15px; color: var(--ink-2); min-height: 1.2em; }
+.no-match { margin-top: 24px; padding: 26px; text-align: center; background: var(--panel); border: 2px dashed var(--rule); border-radius: var(--radius); }
+.no-match p { margin: 0 0 14px; font-size: 18px; }
+@media (max-width: 560px) { .sort-box { width: 100%; } .sort-box select { flex: 1; } }
