@@ -44,6 +44,7 @@
     <nav class="tabs" aria-label="Main">
       <a href="#/shelf/pep" id="navShelf">Shelves</a>
       <a href="#/make" id="navMake" class="make-only">Make a video</a>
+      <button type="button" class="tab-btn" id="changePw" hidden>Change password</button>
       <button type="button" class="tab-btn" id="signOut" hidden>Sign out</button>
     </nav>
   </div>
@@ -295,6 +296,24 @@ So it costs more than a thousand dollars."></textarea></div>
   <video id="watchVideo" controls playsinline preload="metadata"></video>
   <div class="dlg-foot"><a id="watchDl" class="btn ghost small" download>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6V3h2zM5 19h14v2H5z"/></svg>Download</a></div>
+</dialog>
+
+<dialog class="dlg" id="pwDlg" aria-labelledby="pwTitle">
+  <div class="dlg-head"><h2 id="pwTitle">Change your password</h2>
+    <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <form id="pwForm" novalidate>
+    <input type="email" id="pwUser" autocomplete="username" hidden>
+    <label class="field-label" for="pwCurrent">Current password</label>
+    <input id="pwCurrent" class="inp" type="password" autocomplete="current-password">
+    <label class="field-label" for="pwNew">New password <span class="opt">(at least 8 characters)</span></label>
+    <input id="pwNew" class="inp" type="password" autocomplete="new-password" minlength="8">
+    <label class="field-label" for="pwAgain">New password again</label>
+    <input id="pwAgain" class="inp" type="password" autocomplete="new-password">
+    <p class="form-err" id="pwErr" role="alert"></p>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary" id="pwGo">Change password</button></div>
+  </form>
+  <div id="pwOk" hidden><p class="ok-line" role="status">Your password is changed. Use the new one next time you sign in.</p>
+    <div class="dlg-actions"><button type="button" class="btn primary" data-close>Done</button></div></div>
 </dialog>
 
 <dialog class="dlg" id="formDlg" aria-labelledby="formTitle">
