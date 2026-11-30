@@ -26,11 +26,11 @@
 <script src="coi-serviceworker.min.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="tokens.css?v=mx3hihvr">
-<link rel="stylesheet" href="lab.css?v=mx3hihvr">
-<link rel="stylesheet" href="scene.css?v=mx3hihvr">
-<link rel="stylesheet" href="app.css?v=mx3hihvr">
-<link rel="stylesheet" href="shelf.css?v=mx3hihvr">
+<link rel="stylesheet" href="tokens.css?v=mx3ib0o2">
+<link rel="stylesheet" href="lab.css?v=mx3ib0o2">
+<link rel="stylesheet" href="scene.css?v=mx3ib0o2">
+<link rel="stylesheet" href="app.css?v=mx3ib0o2">
+<link rel="stylesheet" href="shelf.css?v=mx3ib0o2">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -43,27 +43,25 @@
     <nav class="tabs" aria-label="Main">
       <a href="#/shelf/pep" id="navShelf">Shelves</a>
       <a href="#/make" id="navMake" class="make-only">Make a video</a>
-      <button type="button" class="tab-btn" id="changePw" hidden>Change password</button>
-      <button type="button" class="tab-btn" id="signOut" hidden>Sign out</button>
+      <a href="#/requests" id="navRequests" hidden>Requests</a>
+      <a href="#/admin" id="navAdmin" hidden>Admin<span class="badge" id="adminBadge" hidden></span></a>
     </nav>
+    <!-- signed in: the account's name, with Profile and Log out -->
+    <details class="user-menu" id="userMenu" hidden>
+      <summary><span class="avatar" id="userInitial" aria-hidden="true"></span><span id="userName"></span></summary>
+      <div class="user-pop">
+        <p class="user-email" id="userEmail"></p>
+        <a href="#/profile" id="navProfile">Profile</a>
+        <button type="button" id="signOut">Log out</button>
+      </div>
+    </details>
   </div>
 </header>
 
 <main class="page" id="main" tabindex="-1">
-  <!-- ============================================================ studio sign-in (teachers) -->
-  <section class="signin" id="signinView" hidden aria-labelledby="signinTitle">
-    <h1 id="signinTitle" class="shelf-title">Teacher sign-in</h1>
-    <p class="shelf-sub">The studio is where teachers make videos for the shelves. Sign in with the account you were given.</p>
-    <form id="signinForm" class="signin-card" novalidate>
-      <label class="field-label" for="siEmail">Email</label>
-      <input id="siEmail" class="inp" type="email" autocomplete="username" required>
-      <label class="field-label" for="siPass">Password</label>
-      <input id="siPass" class="inp" type="password" autocomplete="current-password" required>
-      <p class="form-err" id="siErr" role="alert"></p>
-      <button type="submit" class="btn primary wide" id="siGo">Sign in</button>
-    </form>
-    <p class="dl-note">Just want to watch? <a href="../">Go to the shelves</a>. No sign-in needed.</p>
-  </section>
+  <!-- ============================================================ accounts: sign in, ask for an account, help, profile,
+       requests, admin (src/account.js draws these) -->
+  <section class="account-view" id="accountView" hidden aria-live="polite"></section>
 
   <!-- ============================================================ shelves (every device) -->
   <section class="shelf-view" id="shelfView" hidden aria-live="polite"></section>
@@ -323,7 +321,9 @@ So it costs more than a thousand dollars."></textarea>
   <div class="dlg-head"><h2 id="watchTitle"></h2>
     <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
   <video id="watchVideo" controls playsinline preload="metadata"></video>
-  <div class="dlg-foot"><a id="watchDl" class="btn ghost small" download>
+  <div class="dlg-foot"><p class="watch-as" id="watchAs"><span id="watchAsText"></span>
+    <button type="button" class="link-btn" id="watchAsBtn">Not you?</button></p>
+    <a id="watchDl" class="btn ghost small" download>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6V3h2zM5 19h14v2H5z"/></svg>Download</a></div>
 </dialog>
 
@@ -345,10 +345,22 @@ So it costs more than a thousand dollars."></textarea>
     <div class="dlg-actions"><button type="button" class="btn primary" data-close>Done</button></div></div>
 </dialog>
 
+<dialog class="dlg" id="whoDlg" aria-labelledby="whoTitle">
+  <div class="dlg-head"><h2 id="whoTitle">Which class are you in?</h2></div>
+  <form id="whoForm" novalidate autocomplete="off">
+    <p class="dl-note">Pick your class teacher once on this device. It helps your teachers see which videos their class
+      watches. We never ask for your name.</p>
+    <div id="whoFields"></div>
+    <p class="form-err" id="whoErr" role="alert"></p>
+    <div class="dlg-actions"><button type="button" class="btn ghost" id="whoSkip">Skip</button><button type="submit" class="btn primary">Save and watch</button></div>
+  </form>
+</dialog>
+
 <dialog class="dlg" id="formDlg" aria-labelledby="formTitle">
   <div class="dlg-head"><h2 id="formTitle"></h2>
     <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
   <form id="shelfForm" novalidate autocomplete="off">
+    <div id="fWho"></div>
     <div id="fSubjectRow"><label class="field-label" for="fSubject">Subject</label><select id="fSubject" class="inp"></select></div>
     <label class="field-label" for="fText" id="fTextLabel"></label>
     <input id="fText" class="inp" maxlength="80" list="fIdeas" required>
@@ -365,18 +377,48 @@ So it costs more than a thousand dollars."></textarea>
 <footer class="site-foot">
   <p class="maker">Made by Vedang Kevlani, Computer Studies Teacher</p>
   <p>Lessons are written by an AI, which can make mistakes. Check anything important with your teacher.</p>
-  <p>Requests and videos on the shelves can be seen by everyone. Never type your name or anything about yourself.</p>
+  <p>Videos on the shelves can be seen by everyone. Requests go only to teachers. We never ask for your name; never type
+    it, or anything else about yourself.</p>
+  <p class="teacher-link"><a href="#/signin" id="footSignin">Teachers: sign in</a></p>
+  <details class="privacy" id="privacy">
+    <summary>Your data: what's collected and why</summary>
+    <ul>
+      <li><b>Students.</b> Students don't have accounts, and nothing that identifies a student is collected. When you ask
+        for a video, we keep the topic, the subject and the class teacher you picked, so the right teacher can make it.
+        Only signed-in teachers can see requests.</li>
+      <li><b>Watching.</b> Each time a shelf video is watched or downloaded, we count it: which video, whether it was on
+        a phone or a computer, and the class teacher if one was picked. This shows teachers which videos help. No student
+        names. If a teacher is signed in, their own views and downloads are counted under their account.</li>
+      <li><b>Teachers.</b> For a teacher account we keep your name, email, the classes you teach and your password
+        (stored scrambled, never readable), so you can sign in and the site owner can approve the account. If you report
+        a sign-in problem, we keep your name, email and what went wrong, so we can help. Each video, subject and shelf
+        records which teacher added it. Once your account is approved, your name (not your email or classes) appears in
+        the list students pick their class teacher from.</li>
+      <li><b>Videos on the shelves</b> are public: anyone with the link can watch and download them.</li>
+      <li><b>Emails.</b> The site owner is emailed (through Resend) when a teacher asks for an account or reports a
+        sign-in problem, or when a shelf or request changes. These emails can include a teacher's name and email, never
+        anything about a student.</li>
+      <li><b>Where it's kept.</b> In a Supabase database. The site itself is hosted on GitHub Pages, which may keep
+        standard server logs, such as IP addresses, for security.</li>
+      <li><b>In your browser.</b> Drafts and settings are saved only in this browser and not sent to us. Your sign-in
+        and the class teacher you picked are also remembered here, so you don't have to enter them again; they are sent
+        only with the requests and counts described above.
+        Videos are made on the teacher's own computer; what's typed into the maker stays there until a finished video is
+        added to a shelf.</li>
+      <li><b>Removing data.</b> Ask your teacher, or the site owner (Vedang Kevlani), to remove a request, a video or an
+        account.</li>
+    </ul>
+  </details>
   <details>
     <summary>About and credits</summary>
     <p>Videos are made in your browser: the lesson writer (Qwen3 through WebLLM), the voice (Kokoro-82M) and the
       animation. Topics are checked for safety before anything is written, and every finished lesson is checked again.
-      There are no accounts. Only videos you add to a shelf and video requests are stored online, with no personal
-      information.</p>
+      Only teachers have accounts. What is stored online is listed under "Your data" above.</p>
     <p>Qwen3 and WebLLM (Apache-2.0) · Kokoro-82M and kokoro-js (Apache-2.0) · Anime.js (MIT) · mp4-muxer (MIT) ·
       Bricolage Grotesque and Atkinson Hyperlegible (SIL Open Font License 1.1).</p>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="app.js?v=mx3hihvr"></script>
+<script type="module" src="app.js?v=mx3ib0o2"></script>
 </body>
 </html>
