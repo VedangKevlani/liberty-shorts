@@ -38,6 +38,7 @@ export class Shelves {
     Object.assign(this, { store, creator, suggest, onMake, notice });
     this.cache = { shelves: null };
     this.signedIn = false;   // set by main.js: a signed-in teacher is counted by their account, never asked who they are
+    this.userId = null;      // set by main.js: the signed-in account, so its own videos get a Remove button
     $("fWho").innerHTML = whoHTML("f");
     $("whoFields").innerHTML = whoHTML("w");
     this.bindDialogs();
@@ -234,9 +235,22 @@ export class Shelves {
       <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : ""}
         <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
         ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}</span>
-      <span class="vid-title">${esc(v.title)}</span></button>`;
+      <span class="vid-title">${esc(v.title)}</span></button>
+      ${this.mayRemove(v) ? `<button type="button" class="vid-remove" aria-label="Remove ${esc(v.title)} from the shelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>Remove</button>` : ""}`;
     li.firstElementChild.onclick = () => this.watch(v);
+    const rm = li.querySelector(".vid-remove");
+    if (rm) rm.onclick = () => this.remove(v, li, rm);
     return li;
+  }
+
+  /** Only the teacher who added a video may remove it (the database checks this too). */
+  mayRemove(v) { return this.store.mode === "local" || (!!this.userId && v.created_by === this.userId); }
+  async remove(v, li, btn) {
+    if (!confirm(`Remove “${v.title}” from the shelf? Nobody will be able to watch it any more. This can't be undone.`)) return;
+    btn.disabled = true; btn.lastChild.textContent = "Removing…";
+    try { await this.store.removeVideo(v.id); li.remove(); }
+    catch (e) { btn.disabled = false; btn.lastChild.textContent = "Remove"; alert(e.message || "It couldn't be removed. Try again."); }
   }
 
   /* ------------------------------------------------------------------ watching */

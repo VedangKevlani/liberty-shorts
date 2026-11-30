@@ -2,6 +2,7 @@
 // Writing and voicing run one after the other, not at the same time: run together on one laptop GPU, each slowed
 // the other by up to 10x (a 2 s sentence took 24-41 s).
 
+import { choosePictures, usePictures } from "./pictures.js";
 import { speakable } from "./maths.js";
 import { checkText, checkLesson } from "./safety.js";
 
@@ -44,7 +45,7 @@ export function timing(durs) {
  * hooks: onPhase(phase, info) with phase "notes" | "script" | "voice"; onNotes(notes); onPlan(plan);
  *        onTokens(phase, n); onChapter(k, state, extra); onScene(scene, done); onSentence(info); onLog(msg)
  */
-export async function makeLesson({ topic, planner, voice, voiceId, hooks, mode = "auto", myNotes = "", own = null, theme = "auto" }) {
+export async function makeLesson({ topic, planner, voice, voiceId, hooks, mode = "auto", myNotes = "", own = null, theme = "auto", pictures = true }) {
   const h = { onPhase() {}, onNotes() {}, onPlan() {}, onTokens() {}, onChapter() {}, onScene() {}, onSentence() {}, onLog() {}, ...hooks };
   const t0 = performance.now();
   const log = (m) => h.onLog(`${((performance.now() - t0) / 1000).toFixed(1)} s  ${m}`);
@@ -91,6 +92,18 @@ export async function makeLesson({ topic, planner, voice, voiceId, hooks, mode =
   h.onPlan({ ...plan, all });
   all.forEach((s, i) => h.onChapter(i + 1, "writing", { sub: i === 0 ? plan.title : s.labels.join(" · ") }));
 
+  // topic pictures in place of the picture world's standard objects (src/pictures.js): chosen from the lesson's own
+  // words, ~5 KB fetched, well under a second. Any problem: the world's objects, as before.
+  let pics = [];
+  if (pictures) {
+    try {
+      const tp = performance.now();
+      pics = await usePictures(await choosePictures({ title: plan.title, topic, labels: all.flatMap((s) => s.labels),
+        words: (own && own.terms ? own.terms.map((t) => t.word) : []), narration: all.map((s) => s.narration) }));
+      log(`topic pictures: ${pics.length ? pics.join(", ") : "none matched, using the picture world's objects"} (${Math.round(performance.now() - tp)} ms)`);
+    } catch (e) { pics = await usePictures([]); log(`topic pictures skipped: ${e.message}`); }
+  } else await usePictures([]);
+
   // 3. voice, scene by scene, handing each to the player as soon as it is complete
   h.onPhase("voice", { sentences: all.reduce((a, s) => a + splitSentences(s.narration).length, 0) });
   let previous = null;
@@ -114,5 +127,5 @@ export async function makeLesson({ topic, planner, voice, voiceId, hooks, mode =
     h.onScene(scene, (built) => { previous = { id: s.block, variant: built.ctx.variant, camera: built.ctx.camera, entrance: built.ctx.entrance }; });
   }
   log("all scenes ready");
-  return { topic, seed, outline: { title: plan.title, metaphor: plan.metaphor }, notes, scenes };
+  return { topic, seed, outline: { title: plan.title, metaphor: plan.metaphor, pictures: pics }, notes, scenes };
 }

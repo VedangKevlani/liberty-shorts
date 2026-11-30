@@ -151,6 +151,8 @@ function setupHow() {
   Object.entries(THEMES).forEach(([id, name]) => $("theme").insertAdjacentHTML("beforeend", `<option value="${id}">${name}</option>`));
   $("theme").value = store$.get("ls-theme", "auto");
   $("theme").onchange = () => store$.set("ls-theme", $("theme").value);
+  $("topicPics").checked = store$.get("ls-topic-pics", "1") === "1";
+  $("topicPics").onchange = () => store$.set("ls-topic-pics", $("topicPics").checked ? "1" : "0");
   const saved = store$.get("ls-how", "auto");
   const r = document.querySelector(`input[name=how][value="${saved}"]`); if (r) r.checked = true;
   const show = () => {
@@ -262,6 +264,8 @@ async function make(topic) {
   publish.reset(ctx);
   renderReadiness();
   document.body.classList.add("has-lesson");
+  // the lesson takes the page while it's made (the form comes back with "Make another video")
+  $("composer").hidden = true; $("readyBanner").hidden = true;
   $("lesson").hidden = false; $("again").hidden = true;
   $("lessonTitle").textContent = topic;
   $("dl").disabled = true; $("dlLabel").textContent = "Download video"; $("dlBar").style.width = "0%";
@@ -271,7 +275,7 @@ async function make(topic) {
   ui.reset(topic);
   $("player").hidden = true; $("yourGuess").hidden = true;
   wait.open(topic, () => { wait.close(); $("player").hidden = false; player.start(); $("player").focus({ preventScroll: true }); });
-  $("lesson").scrollIntoView({ behavior: "smooth", block: "start" });
+  window.scrollTo({ top: 0 });
   const voiceId = document.querySelector("input[name=voice]:checked").value;
   const t0 = performance.now();
   log(`--- "${topic}" (voice ${voiceId})`);
@@ -329,7 +333,7 @@ async function make(topic) {
   };
   try {
     const lesson = await makeLesson({
-      topic, planner, voice, voiceId, mode, myNotes, own, theme: $("theme").value,
+      topic, planner, voice, voiceId, mode, myNotes, own, theme: $("theme").value, pictures: $("topicPics").checked,
       hooks: {
         onLog: log,
         onPhase: (phase, info) => {
@@ -365,6 +369,13 @@ async function make(topic) {
     $("dl").disabled = false; $("dlLabel").textContent = `Download video · ${(v.blob.size / 1e6).toFixed(1)} MB`;
     $("dlState").textContent = "Your video is ready.";
     publish.ready(v, lesson);
+    // say so where it can't be missed: a banner at the top of the lesson, and the tab's title
+    $("readyBanner").hidden = false;
+    $("readyDl").textContent = `Download · ${(v.blob.size / 1e6).toFixed(1)} MB`;
+    document.title = `✓ Video ready · ${document.title.replace(/^✓ Video ready · /, "")}`;
+    $("readyBanner").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // the form was used: start the next video with empty boxes
+    clearForm();
   } catch (err) {
     console.error(err);
     if (exporter) exporter.abort();
@@ -380,6 +391,7 @@ async function make(topic) {
     $("dlState").textContent = "No video this time.";
   } finally {
     busy = false; renderReadiness(); $("again").hidden = false;
+    $("again").textContent = lastVideo ? "Make another video" : "Back to the form";
   }
 }
 
@@ -407,7 +419,30 @@ function showTopicProblem(text, heading = "Let's try another topic.") {
 }
 $("topic").addEventListener("input", () => { if (/Let's try another topic|Your notes are missing|The topic is missing/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
 $("retry").addEventListener("click", () => lastTopic && make(lastTopic));
-$("again").addEventListener("click", () => { $("topic").value = ""; forShelf = null; $("forRequest").hidden = true; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+/** Empty every box of the form (topic, notes, "I'll write it") and forget the saved draft. Pictures, narrator and
+ *  the way of writing stay as chosen. */
+function clearForm() {
+  $("topic").value = ""; $("myNotes").value = "";
+  ["oTitle", "oOpening", "oSteps", "oExample", "oMistake", "oTruth", "oLife", "oKey", "oQuestion", "oAnswer"].forEach((id) => { $(id).value = ""; });
+  document.querySelectorAll("#oTerms input").forEach((i) => { i.value = ""; });
+  $("oMaths").checked = false;
+  const hook = document.querySelector('input[name=oHook][value="mistake"]'); hook.checked = true; hook.dispatchEvent(new Event("change"));
+  $("ownErr").textContent = ""; $("unsupported").hidden = true;
+  forShelf = null; $("forRequest").hidden = true;
+  store$.set("ls-draft", "{}");
+  $("topic").dispatchEvent(new Event("input"));   // re-checks the maths option and the tabs' ticks
+  openTab("start");
+}
+// "Make another video" (the form was emptied when the video finished) or, after a failure, "Back to the form" (the
+// boxes keep what was typed, to fix and try again)
+$("again").addEventListener("click", () => {
+  if (player) player.pause();
+  $("lesson").hidden = true; $("composer").hidden = false; document.body.classList.remove("has-lesson");
+  document.title = document.title.replace(/^✓ Video ready · /, "");
+  window.scrollTo({ top: 0 }); $("topic").focus();
+});
+$("readyDl").addEventListener("click", () => $("dl").click());
+$("readyShelf").addEventListener("click", () => { $("publish").scrollIntoView({ behavior: "smooth", block: "center" }); $("pubTitle").focus({ preventScroll: true }); });
 
 $("dl").addEventListener("click", () => {
   if (!lastVideo) return;
@@ -452,7 +487,9 @@ function route() {
 /** The header: the account's name with Profile and Log out, and the tabs this account may use. */
 function showNav() {
   const p = account.profile, on = account.signedIn;
-  $("navMake").hidden = !maker();
+  // "Make a video": in the studio, the maker; on the main site, a link to the studio for teachers on a computer
+  $("navMake").hidden = !(maker() || (!STUDIO && !handheld && account.isTeacher));
+  if (!STUDIO) $("navMake").href = "studio/#/make";
   $("navShelf").hidden = STUDIO && !handheld && !teacher;
   $("navRequests").hidden = !account.isTeacher || store.mode !== "shared";
   $("navAdmin").hidden = !account.isSuper;
@@ -470,7 +507,7 @@ function showNav() {
 function accountChanged() {
   teacher = account.isTeacher;
   shelves.creator = maker() && able.ok;
-  shelves.signedIn = account.signedIn;
+  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null;
   showNav();
   log(account.signedIn ? `signed in (${account.role})` : "signed out");
 }
@@ -504,7 +541,7 @@ async function boot() {
   shelves = new Shelves(store, { creator: maker() && able.ok, suggest,
     notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "",
     onMake: (topic, ctx) => makeThis({ topic, ...ctx }) });
-  shelves.signedIn = account.signedIn;
+  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null;
   publish = new PublishPanel(store);
   window.__app.publish = publish;
   showNav();

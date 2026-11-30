@@ -180,6 +180,19 @@ class SharedStore {
   adminSetPassword(email, password) { return this.rpc("admin_set_password", { target_email: email, temp_password: password }); }
   adminResolveHelp(id) { return this.rpc("admin_resolve_help", { hid: id }); }
   adminSeen() { return this.rpc("admin_alerts_seen"); }
+  adminEmailStatus() { return this.rpc("admin_email_status"); }
+  adminTestEmail() { return this.rpc("admin_test_email"); }
+  /** A teacher removes a video they added: the row first (the database checks it's theirs), then its two files. */
+  async removeVideo(id) {
+    const f = await this.rpc("remove_video", { vid: id });
+    const paths = [f && f.file, f && f.thumb].filter(Boolean);
+    if (paths.length) {
+      await this.fresh();
+      // best effort: the video is already off the shelf even if a file stays behind
+      await fetch(`${this.url}/storage/v1/object/${this.bucket}`, { method: "DELETE",
+        headers: this.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ prefixes: paths }) }).catch(() => {});
+    }
+  }
   async upload(path, blob, type) {
     await this.fresh();
     const r = await fetch(`${this.url}/storage/v1/object/${this.bucket}/${path}`, {
@@ -217,6 +230,12 @@ class LocalStore {
   async help() { throw new Error("This needs the shared shelf (shelf-config.json)."); }
   async classTeachers() { return []; }
   track() {}
+  async removeVideo(id) {
+    const v = (await this.all("videos")).find((x) => x.id === id);
+    if (!v) return;
+    await this.tx("videos", "readwrite", (s) => s.delete(id));
+    for (const f of [v.file, v.thumb].filter(Boolean)) await this.tx("files", "readwrite", (s) => s.delete(f));
+  }
   db() {
     return (this._db ||= new Promise((ok, no) => {
       const q = indexedDB.open("liberty-shelf", 1);

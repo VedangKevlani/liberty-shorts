@@ -347,7 +347,8 @@ export class Account {
   async adminPage(root) {
     root.innerHTML = `<p class="loading">Loading…</p>`;
     let d;
-    try { d = this.admin = await this.store.adminOverview(); }
+    let mail = null;
+    try { [d, mail] = await Promise.all([this.store.adminOverview(), this.store.adminEmailStatus().catch(() => null)]); this.admin = d; }
     catch (e) { root.innerHTML = `<p class="loading">${esc(e.message)}</p>`; return; }
     const t = d.totals, pending = d.teachers.filter((x) => x.role === "pending"), unseen = d.alerts.filter((a) => !a.seen).length;
     const tile = (label, value, note = "") => `<div class="tile"><span class="tile-v">${n(value)}</span><span class="tile-l">${label}</span>${note ? `<span class="tile-n">${note}</span>` : ""}</div>`;
@@ -357,7 +358,7 @@ export class Account {
       <div class="shelf-head"><div><h1 class="shelf-title">Admin</h1>
         <p class="shelf-sub">Everything on Liberty Shorts, for the site owner only.</p></div>
         <button type="button" class="btn ghost small" id="adminRefresh">Refresh</button></div>
-      ${d.email_ready ? "" : `<p class="local-note"><b>Email alerts are off.</b> Alerts still appear below. To get them by email, follow "Email alerts" in the README (Resend key and your address).</p>`}
+      ${this.emailHTML(d, mail)}
 
       <div class="tiles">
         ${tile("Views", t.views)}${tile("Downloads", t.downloads)}${tile("Requests waiting", t.open_requests, `${n(t.requests)} in all`)}
@@ -426,8 +427,35 @@ export class Account {
           : `<tr><td colspan="6" class="muted">No videos yet.</td></tr>`}</tbody></table></div>
       </section>`;
     $("adminRefresh").onclick = () => this.adminPage(root);
+    if ($("testEmail")) $("testEmail").onclick = async () => {
+      $("testEmail").disabled = true; $("testEmail").textContent = "Sending…";
+      try { await this.store.adminTestEmail(); setTimeout(() => this.adminPage(root), 4000); }
+      catch (e) { alert(e.message); $("testEmail").disabled = false; $("testEmail").textContent = "Send a test alert"; }
+    };
     if ($("alertsSeen")) $("alertsSeen").onclick = async () => { await this.store.adminSeen().catch(() => {}); this.adminPage(root); this.onChange(); };
     root.onclick = (e) => this.adminAction(e, root);
+  }
+
+  /** Email alerts: on, or exactly what's missing, and what Resend answered to the last few emails. */
+  emailHTML(d, mail) {
+    if (!mail) {   // update-2.sql not run yet: only the overall answer is known
+      return d.email_ready ? "" : `<p class="local-note"><b>Email alerts are off.</b> Run supabase/update-2.sql to see exactly what's missing.</p>`;
+    }
+    const missing = [];
+    if (!mail.pg_net) missing.push("the pg_net extension (Database > Extensions > pg_net)");
+    if (!mail.send_to) missing.push("your email address: <code>update alert_settings set send_to = 'you@example.com';</code>");
+    if (!mail.key) missing.push(`the Resend key, saved in the Vault under the name <code>resend_api_key</code> (the Vault has: ${esc(mail.secret_names || "nothing")})`);
+    const replies = (mail.replies || []).map((r) => {
+      const ok = r.status_code >= 200 && r.status_code < 300;
+      return `<li class="${ok ? "ok" : "bad"}"><b>${ok ? "Sent" : r.status_code ? `Refused (${r.status_code})` : "No answer yet"}</b> · ${esc(r.subject)} · ${ago(r.at)}
+        ${ok ? "" : `<span class="muted">${esc(r.reply)}</span>`}</li>`;
+    }).join("");
+    return `<section class="card admin-sec email-status ${missing.length ? "off" : "on"}">
+      <div class="sec-head"><h2 class="card-title">Email alerts: ${missing.length ? "off" : "on"}</h2>
+        ${missing.length ? "" : `<button type="button" class="btn ghost small" id="testEmail">Send a test alert</button>`}</div>
+      ${missing.length ? `<p>Still missing:</p><ul>${missing.map((m) => `<li>${m}</li>`).join("")}</ul>` : ""}
+      ${replies ? `<p class="muted">What Resend said to the last emails:</p><ul class="replies">${replies}</ul>` : ""}
+    </section>`;
   }
 
   async adminAction(e, root) {

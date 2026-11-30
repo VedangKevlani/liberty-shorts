@@ -1,6 +1,8 @@
 // Bundle the app (and the design lab's block runtime, imported straight from ../design-lab/src) into dist/.
 import { build } from "esbuild";
 import { cpSync, mkdirSync, readdirSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { buildPictures } from "./pics.mjs";
 
 const LAB = "../design-lab";
 mkdirSync("dist/fonts", { recursive: true });
@@ -9,7 +11,23 @@ mkdirSync("dist/fonts", { recursive: true });
 // minutes; without the stamp a browser could mix an old app.js with a new page right after a publish.
 const STAMP = Date.now().toString(36);
 
+// Topic pictures: every import of the lab's objects.js or kits.js (from the lab's blocks, or the app) goes to the
+// app's wrappers in src/, which add the pictures and pass everything else through. The wrappers themselves import
+// the real files. The lab's own code is unchanged.
+const SWAP = { "objects.js": resolve("src/art-objects.js"), "kits.js": resolve("src/art-kits.js") };
+const topicPictures = {
+  name: "topic-pictures",
+  setup(b) {
+    b.onResolve({ filter: /art\/(objects|kits)\.js$/ }, (args) => {
+      const target = SWAP[args.path.split("/").pop()];
+      if (!target || resolve(args.importer) === target) return undefined;   // the wrapper's own import: the real file
+      return { path: target };
+    });
+  },
+};
+
 await build({
+  plugins: [topicPictures],
   define: { __BUILD__: JSON.stringify(STAMP) },
   entryPoints: { app: "src/main.js", "voice.worker": "src/voice.worker.js", "llm.worker": "src/llm.worker.js" },
   bundle: true, format: "esm", outdir: "dist", target: "chrome120", splitting: false,
@@ -24,9 +42,18 @@ cpSync("public", "dist", { recursive: true });
 copyFileSync(`${LAB}/dist/tokens.css`, "dist/tokens.css");
 copyFileSync(`${LAB}/src/hf/lab.css`, "dist/lab.css");
 for (const f of readdirSync(`${LAB}/dist/fonts`)) copyFileSync(`${LAB}/dist/fonts/${f}`, `dist/fonts/${f}`);
-if (existsSync("node_modules/coi-serviceworker/coi-serviceworker.min.js")) {
-  copyFileSync("node_modules/coi-serviceworker/coi-serviceworker.min.js", "dist/coi-serviceworker.min.js");
+// The cross-origin-isolation service worker. Its "credentialless" setting arrives by message from each page, but it
+// is lost whenever the browser stops an idle worker (after ~30 s). The next page load was then served with the strict
+// policy (require-corp), which blocks the shelf's pictures and videos from Supabase until a quick refresh happened to
+// find the worker awake. This site always wants credentialless, so it is the default.
+if (existsSync("node_modules/coi-serviceworker/coi-serviceworker.js")) {
+  const sw = readFileSync("node_modules/coi-serviceworker/coi-serviceworker.js", "utf8");
+  if (!sw.includes("let coepCredentialless = false;")) throw new Error("coi-serviceworker changed: check the credentialless default");
+  writeFileSync("dist/coi-serviceworker.min.js", sw.replace("let coepCredentialless = false;",
+    "let coepCredentialless = true;   // Liberty Shorts: always (see tools/build.mjs)"));
 }
+const pics = buildPictures("dist/pics");
+console.log(`topic pictures: ${pics.count} (${pics.kb} KB)`);
 // stamp the page's own code and style links
 writeFileSync("dist/index.html", readFileSync("dist/index.html", "utf8")
   .replace(/(src|href)="((?:app\.js)|(?:[a-z]+\.css))"/g, `$1="$2?v=${STAMP}"`));
