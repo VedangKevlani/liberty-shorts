@@ -26,11 +26,11 @@
 <script src="coi-serviceworker.min.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="tokens.css?v=mx3sx8do">
-<link rel="stylesheet" href="lab.css?v=mx3sx8do">
-<link rel="stylesheet" href="scene.css?v=mx3sx8do">
-<link rel="stylesheet" href="app.css?v=mx3sx8do">
-<link rel="stylesheet" href="shelf.css?v=mx3sx8do">
+<link rel="stylesheet" href="tokens.css?v=mx3t348f">
+<link rel="stylesheet" href="lab.css?v=mx3t348f">
+<link rel="stylesheet" href="scene.css?v=mx3t348f">
+<link rel="stylesheet" href="app.css?v=mx3t348f">
+<link rel="stylesheet" href="shelf.css?v=mx3t348f">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -58,6 +58,11 @@
   </div>
 </header>
 
+<!-- a newer version was published while this tab was open (src/main.js checks every few minutes) -->
+<div class="update-note" id="updateNote" role="status" hidden>
+  <p><b>A newer version of Liberty Shorts is ready.</b> <span id="updateWhen">Reload the page to use it.</span></p>
+  <button type="button" class="btn primary small" id="updateGo">Reload</button>
+</div>
 <main class="page" id="main" tabindex="-1">
   <!-- ============================================================ accounts: sign in, ask for an account, help, profile,
        requests, admin (src/account.js draws these) -->
@@ -428,6 +433,6 @@ So it costs more than a thousand dollars."></textarea>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="app.js?v=mx3sx8do"></script>
+<script type="module" src="app.js?v=mx3t348f"></script>
 </body>
 </html>
