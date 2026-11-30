@@ -1,7 +1,7 @@
 // Shelves: watch the videos that have been made, ask for ones that aren't there yet, and (on computers that can
 // make videos) add subjects, make requested videos and put new videos on a shelf.
 // Works on every device: nothing here touches the graphics chip.
-import { PAGE, voted, fileUrl } from "./store.js";
+import { PAGE, voted, fileUrl, cleanQuery } from "./store.js";
 import { checkText, cleanLine } from "./safety.js";
 
 const $ = (id) => document.getElementById(id);
@@ -50,6 +50,8 @@ export class Shelves {
       const shelf = (await this.shelves()).find((s) => s.id === id) || (await this.shelves(true)).find((s) => s.id === id);
       if (!shelf) { root.innerHTML = `<p class="loading">That shelf isn't here any more. <a href="#/shelves">See all shelves</a></p>`; return; }
       const [subjects, requests] = await Promise.all([this.store.subjects(id), this.store.requests(id)]);
+      // search, subject filter and sort are kept while you stay on the same shelf
+      if (!this.view || this.view.shelf !== id) this.view = { shelf: id, q: "", subject: null, sort: "new" };
       this.shelf = shelf; this.subjects = subjects; this.requests = requests;
       root.innerHTML = `
         <nav class="crumbs" aria-label="Breadcrumb"><a href="#/shelves">Shelves</a><span aria-hidden="true">/</span><span>${esc(shelf.name)}</span></nav>
@@ -61,17 +63,62 @@ export class Shelves {
         </div>
         ${this.localNote()}
         ${subjects.length ? "" : `<p class="empty">No subjects yet.${this.creator ? " Add the first one below." : ""}</p>`}
-        <nav class="jump" aria-label="Subjects">${subjects.map((s, i) => `<a class="chip tint-${TINTS[i % TINTS.length]}" href="#sub-${s.id}">${esc(s.name)}</a>`).join("")}</nav>
-        <div id="subjects">${subjects.map((s, i) => this.subjectHTML(s, i)).join("")}</div>
+        ${subjects.length ? `<div class="shelf-tools" role="search">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+            <label class="sr" for="shelfQ">Search this shelf</label>
+            <input id="shelfQ" type="search" maxlength="60" placeholder="Search this shelf" value="${esc(this.view.q)}" autocomplete="off">
+          </div>
+          <label class="sort-box"><span>Sort</span>
+            <select id="shelfSort">
+              <option value="new" ${this.view.sort === "new" ? "selected" : ""}>Newest first</option>
+              <option value="old" ${this.view.sort === "old" ? "selected" : ""}>Oldest first</option>
+              <option value="az" ${this.view.sort === "az" ? "selected" : ""}>A to Z</option>
+            </select></label>
+        </div>
+        <div class="jump" role="group" aria-label="Show one subject">
+          <button type="button" class="chip all" data-filter="" aria-pressed="${!this.view.subject}">All subjects</button>
+          ${subjects.map((s, i) => `<button type="button" class="chip tint-${TINTS[i % TINTS.length]}" data-filter="${s.id}" aria-pressed="${this.view.subject === s.id}">${esc(s.name)}</button>`).join("")}
+        </div>
+        <p class="shelf-status" id="shelfStatus" aria-live="polite"></p>` : ""}
+        <div id="subjects"></div>
         ${this.creator ? `<button type="button" class="btn ghost add-subject" id="addSubject">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Add a subject</button>` : ""}`;
       $("askVideo").onclick = () => this.openForm("request");
       if (this.creator) $("addSubject").onclick = () => this.openForm("subject");
-      root.querySelectorAll(".jump a").forEach((a) => a.addEventListener("click", (e) => {
-        e.preventDefault(); document.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" });
-      }));
-      await Promise.all(subjects.map((s) => this.loadMore(s.id)));
+      if (subjects.length) {
+        let wait;
+        $("shelfQ").addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => { this.view.q = $("shelfQ").value; this.renderSubjects(); }, 300); });
+        $("shelfSort").addEventListener("change", () => { this.view.sort = $("shelfSort").value; this.renderSubjects(); });
+        root.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => {
+          this.view.subject = b.dataset.filter || null;
+          root.querySelectorAll("[data-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          this.renderSubjects();
+        }));
+      }
+      await this.renderSubjects();
     } catch (e) { this.showError(root, e); }
+  }
+
+  /** The subject sections for the current search, subject filter and sort. */
+  async renderSubjects() {
+    const gen = (this.gen = (this.gen || 0) + 1);   // a newer search replaces an older one still loading
+    const box = $("subjects"), q = cleanQuery(this.view.q);
+    const shown = this.subjects.map((s, i) => [s, i]).filter(([s]) => !this.view.subject || s.id === this.view.subject);
+    box.innerHTML = shown.map(([s, i]) => this.subjectHTML(s, i)).join("");
+    const status = $("shelfStatus");
+    if (status) status.textContent = q ? `Looking for “${q}”…` : "";
+    await Promise.all(shown.map(([s]) => this.loadMore(s.id, gen)));
+    if (gen !== this.gen || !q) return;
+    // while searching, a subject with no matching videos or requests is hidden
+    let any = false;
+    for (const [s] of shown) {
+      const sec = $(`sub-${s.id}`), n = +sec.querySelector(".vids").dataset.n, asked = sec.querySelector(".asked");
+      sec.hidden = !n && !asked; any ||= !sec.hidden;
+    }
+    if (status) status.textContent = any ? `Videos and requests that match “${q}”.` : "";
+    if (!any) box.innerHTML = `<div class="no-match"><p>No videos match “${esc(q)}” yet.</p>
+      <button type="button" class="btn primary" data-askq="${esc(q)}">Ask for a video about “${esc(q)}”</button></div>`;
   }
 
   subjectHTML(s, i) {
@@ -87,7 +134,8 @@ export class Shelves {
   }
 
   requestsHTML(s) {
-    const rs = this.requests.filter((r) => r.subject_id === s.id);
+    const q = cleanQuery(this.view && this.view.q).toLowerCase();
+    const rs = this.requests.filter((r) => r.subject_id === s.id && (!q || r.topic.toLowerCase().includes(q)));
     if (!rs.length) return "";
     return `<div class="asked"><h3>Asked for, not made yet</h3><ul>${rs.map((r) => `
       <li><span class="asked-topic">${esc(r.topic)}</span>
@@ -100,16 +148,18 @@ export class Shelves {
   }
 
   /** The next 3 videos of a subject (the first call shows the first 3). */
-  async loadMore(subjectId) {
+  async loadMore(subjectId, gen = this.gen) {
     const ul = document.querySelector(`.vids[data-sub="${subjectId}"]`), more = document.querySelector(`[data-more="${subjectId}"]`);
     if (!ul) return;
     more.disabled = true; more.textContent = "Loading…";
-    const n = +ul.dataset.n;
+    const n = +ul.dataset.n, view = this.view || {};
     try {
-      const { items, more: hasMore } = await this.store.videos(subjectId, n);
+      const { items, more: hasMore } = await this.store.videos(subjectId, n, { q: view.q, sort: view.sort });
+      if (gen !== this.gen) return;   // the search changed while this was loading
       for (const v of items) ul.appendChild(await this.card(v));
       ul.dataset.n = n + items.length;
-      if (!n && !items.length) ul.innerHTML = `<li class="none">No videos here yet. Ask for one!</li>`;
+      if (!n && !items.length) ul.innerHTML = cleanQuery(view.q) ? `<li class="none">No ${esc(this.subjects.find((x) => x.id === subjectId)?.name || "")} videos match yet.</li>`
+        : `<li class="none">No videos here yet. Ask for one!</li>`;
       more.hidden = !hasMore;
       if (n && items[0]) ul.children[n].querySelector("button").focus({ preventScroll: true });
     } catch (e) { more.hidden = false; more.textContent = "Try again"; more.disabled = false; return; }
@@ -140,7 +190,7 @@ export class Shelves {
   }
 
   /* ------------------------------------------------------------------ forms: request, subject, shelf */
-  openForm(kind, subjectId) {
+  openForm(kind, subjectId, text = "") {
     const d = $("formDlg"), f = $("shelfForm");
     f.dataset.kind = kind;
     $("formErr").textContent = ""; $("formOk").hidden = true; f.hidden = false;
@@ -148,7 +198,7 @@ export class Shelves {
     $("fSubjectRow").hidden = kind !== "request";
     $("fDescRow").hidden = kind !== "shelf";
     $("fDesc").value = "";
-    $("fText").value = "";
+    $("fText").value = text;
     if (kind === "request") {
       $("formTitle").textContent = `Ask for a video on the ${this.shelf.name} shelf`;
       $("fTextLabel").textContent = "What should the video teach?";
@@ -222,6 +272,7 @@ export class Shelves {
       if (!b) return;
       if (b.dataset.more) this.loadMore(b.dataset.more);
       else if (b.dataset.ask) this.openForm("request", b.dataset.ask);
+      else if (b.dataset.askq) this.openForm("request", this.view.subject || undefined, b.dataset.askq);
       else if (b.dataset.vote) {
         b.disabled = true;
         try { await this.store.vote(b.dataset.vote); const r = this.requests.find((x) => x.id === b.dataset.vote); r.votes++;

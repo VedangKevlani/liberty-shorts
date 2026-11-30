@@ -10,7 +10,12 @@
 
 import { asset } from "./paths.js";
 
-export const PAGE = 3;   // videos shown per subject, and per "Load more"
+export const PAGE = 3;
+
+// Search, filter and sort for a shelf's videos. sort: "new" (newest first, the default) | "old" | "az" (title A to Z).
+// q matches the title or the topic, ignoring case. Characters with a meaning in database filters are dropped.
+export const cleanQuery = (q) => String(q || "").replace(/[,()*%\\"'.:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+const ORDER = { new: "created_at.desc", old: "created_at.asc", az: "title.asc" };   // videos shown per subject, and per "Load more"
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 export const slug = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "shelf";
@@ -120,8 +125,10 @@ class SharedStore {
     const [row] = await this.rest("subjects", { method: "POST", body: { shelf_id: shelfId, name }, prefer: "return=representation" });
     return row;
   }
-  async videos(subjectId, offset = 0) {
-    const rows = await this.rest(`videos?select=*&subject_id=eq.${subjectId}&order=created_at.desc&limit=${PAGE + 1}&offset=${offset}`);
+  async videos(subjectId, offset = 0, { q = "", sort = "new" } = {}) {
+    const term = cleanQuery(q);
+    const find = term ? `&or=(title.ilike.${encodeURIComponent(`*${term}*`)},topic.ilike.${encodeURIComponent(`*${term}*`)})` : "";
+    const rows = await this.rest(`videos?select=*&subject_id=eq.${subjectId}${find}&order=${ORDER[sort] || ORDER.new}&limit=${PAGE + 1}&offset=${offset}`);
     return { items: rows.slice(0, PAGE), more: rows.length > PAGE };
   }
   requests(shelfId) { return this.rest(`requests?select=*&shelf_id=eq.${encodeURIComponent(shelfId)}&status=eq.open&order=votes.desc,created_at.asc&limit=200`); }
@@ -199,9 +206,13 @@ class LocalStore {
     if ((await this.subjects(shelf_id)).some((s) => same(s.name, name))) throw new Error("That subject is already on this shelf.");
     return this.put("subjects", { id: uid(), shelf_id, name, sort: 100, created_at: new Date().toISOString() });
   }
-  async videos(subjectId, offset = 0) {
+  async videos(subjectId, offset = 0, { q = "", sort = "new" } = {}) {
     await this.db();
-    const rows = (await this.all("videos")).filter((v) => v.subject_id === subjectId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const term = cleanQuery(q).toLowerCase();
+    const by = { new: (a, b) => b.created_at.localeCompare(a.created_at), old: (a, b) => a.created_at.localeCompare(b.created_at),
+      az: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }) }[sort] || ((a, b) => b.created_at.localeCompare(a.created_at));
+    const rows = (await this.all("videos")).filter((v) => v.subject_id === subjectId &&
+      (!term || `${v.title} ${v.topic || ""}`.toLowerCase().includes(term))).sort(by);
     return { items: rows.slice(offset, offset + PAGE), more: rows.length > offset + PAGE };
   }
   async requests(shelfId) {
