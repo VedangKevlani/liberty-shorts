@@ -171,7 +171,25 @@ function copiesExample(text) {
 
 // With enable_thinking: false, WebLLM prefixes the reply with an empty think block ("<think>\n\n</think>\n\n")
 function stripThink(t) { return t.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, ""); }
-const parse = (t) => JSON.parse(stripThink(t));
+// Lenient: without the format engine the model may wrap the JSON in code fences or add a line before it.
+const parse = (t) => {
+  const x = stripThink(t).trim();
+  try { return JSON.parse(x); } catch (e) {
+    const a = x.indexOf("{"), b = x.lastIndexOf("}");
+    if (a >= 0 && b > a) return JSON.parse(x.slice(a, b + 1));
+    throw e;
+  }
+};
+
+// String length limits (minLength/maxLength) make the format engine (xgrammar) build a huge grammar, which aborted
+// with "GrammarMatcherInitError ... Aborted()" on students' laptops. Lengths are checked after writing instead.
+function lean(schema) {
+  if (Array.isArray(schema)) return schema.map(lean);
+  if (!schema || typeof schema !== "object") return schema;
+  const out = {};
+  for (const [k, v] of Object.entries(schema)) if (k !== "minLength" && k !== "maxLength") out[k] = lean(v);
+  return out;
+}
 
 /* ------------------------------------------------------------------ engine */
 export class Planner {
@@ -246,13 +264,28 @@ export class Planner {
       messages, stream: true, temperature, top_p: 0.9, max_tokens: maxTokens,
       extra_body: { enable_thinking: false }, stream_options: { include_usage: true },
     };
-    if (schema) req.response_format = { type: "json_object", schema: JSON.stringify(schema) };
-    const stream = await this.engine.chat.completions.create(req);
+    if (schema) req.response_format = { type: "json_object", schema: JSON.stringify(lean(schema)) };
     let text = "", usage = null, n = 0, tFirst = null;
-    for await (const chunk of stream) {
-      const d = chunk.choices?.[0]?.delta?.content || "";
-      if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); }
-      if (chunk.usage) usage = chunk.usage;
+    const run = async () => {
+      text = ""; usage = null; n = 0; tFirst = null;
+      const stream = await this.engine.chat.completions.create(req);
+      for await (const chunk of stream) {
+        const d = chunk.choices?.[0]?.delta?.content || "";
+        if (d) { text += d; n++; if (tFirst == null) tFirst = performance.now(); if (onToken) onToken(n, text); }
+        if (chunk.usage) usage = chunk.usage;
+      }
+    };
+    try {
+      await run();
+    } catch (e) {
+      // The format engine can still fail on some machines (it fails while the answer starts streaming): ask again
+      // without it. The answer is parsed leniently and goes through the same checks as always.
+      if (!schema || !/GrammarMatcher|grammar/i.test(errText(e))) throw e;
+      console.warn("[planner] format engine failed, asking without it:", e);
+      delete req.response_format;
+      const last = req.messages[req.messages.length - 1];
+      req.messages = [...req.messages.slice(0, -1), { ...last, content: `${last.content}\n\nReply with only the JSON object, nothing else.` }];
+      await run();
     }
     const ms = Math.round(performance.now() - t0);
     const dec = usage?.extra?.decode_tokens_per_s;
