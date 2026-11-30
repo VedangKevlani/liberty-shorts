@@ -220,7 +220,9 @@ export class Planner {
       }
     } catch { /* keep the full list */ }
     const fast = /nvidia|apple|amd|ati\b/i.test(this.gpu) && !/intel|qualcomm|arm|mali|adreno/i.test(this.gpu);
-    const preferred = all.filter((id) => id.startsWith(fast ? "Qwen3-4B" : "Qwen3-1.7B"));
+    // iPhones and iPads report Apple graphics too, but a Safari tab gets far less memory than a Mac: never the 4B there
+    const mobile = /iPhone|iPad|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const preferred = all.filter((id) => id.startsWith(fast && !mobile ? "Qwen3-4B" : "Qwen3-1.7B"));
     const others = all.filter((id) => !preferred.includes(id));
     // Never start a surprise download: use a preferred model already on this computer, else download the first
     // preferred one; fall back only to models that are already cached.
