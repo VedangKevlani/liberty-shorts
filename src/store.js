@@ -50,6 +50,8 @@ class SharedStore {
       // a message from the database's own checks (raise exception '...') is written for people: show it
       const j = await r.json().catch(() => ({}));
       if (j && j.code === "P0001" && j.message) throw new Error(j.message);
+      // a database function the page needs isn't there: a supabase/update-*.sql file hasn't been run yet
+      if (j && j.code === "PGRST202") throw new Error(`The database needs an update for this (${path.replace(/^rpc\//, "")} is missing). The site owner should run the newest supabase/update-…sql file in the Supabase SQL Editor.`);
       throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
     }
     const t = await r.text();
