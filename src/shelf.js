@@ -1,0 +1,312 @@
+// Shelves: watch the videos that have been made, ask for ones that aren't there yet, and (on computers that can
+// make videos) add subjects, make requested videos and put new videos on a shelf.
+// Works on every device: nothing here touches the graphics chip.
+import { PAGE, voted, fileUrl } from "./store.js";
+import { checkText, cleanLine } from "./safety.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mins = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
+// one colour per subject heading, cycling through the design lab's pair colours
+const TINTS = ["a", "b", "c", "d", "e"];
+
+export class Shelves {
+  /** store: from openStore(); creator: may this device make videos; suggest(subjectName) -> topic ideas;
+   *  onMake(topic, {shelf_id, subject_id, request_id}) opens the maker with the topic filled in. */
+  constructor(store, { creator, suggest = () => [], onMake = () => {} }) {
+    Object.assign(this, { store, creator, suggest, onMake });
+    this.cache = { shelves: null };
+    this.bindDialogs();
+  }
+
+  async shelves(force) { if (force || !this.cache.shelves) this.cache.shelves = await this.store.shelves(); return this.cache.shelves; }
+
+  /* ------------------------------------------------------------------ list of shelves */
+  async showList() {
+    const root = $("shelfView");
+    root.innerHTML = `<p class="loading">Loading the shelves…</p>`;
+    try {
+      const list = await this.shelves(true);
+      root.innerHTML = `
+        <div class="shelf-head">
+          <div><h1 class="shelf-title">Shelves</h1>
+          <p class="shelf-sub">Short video lessons, sorted into shelves. Pick one to start watching.</p></div>
+          ${this.creator ? `<button type="button" class="btn ghost" id="newShelf">New shelf</button>` : ""}
+        </div>
+        ${this.localNote()}
+        <ul class="shelf-cards">${list.map((s, i) => `
+          <li><a class="shelf-card tint-${TINTS[i % TINTS.length]}" href="#/shelf/${encodeURIComponent(s.id)}">
+            <span class="shelf-card-name">${esc(s.name)}</span>
+            <span class="shelf-card-desc">${esc(s.description || "")}</span></a></li>`).join("")}</ul>`;
+      if (this.creator) $("newShelf").onclick = () => this.openForm("shelf");
+    } catch (e) { this.showError(root, e); }
+  }
+
+  /* ------------------------------------------------------------------ one shelf: subjects as headings */
+  async showShelf(id) {
+    const root = $("shelfView");
+    root.innerHTML = `<p class="loading">Loading the shelf…</p>`;
+    try {
+      const shelf = (await this.shelves()).find((s) => s.id === id) || (await this.shelves(true)).find((s) => s.id === id);
+      if (!shelf) { root.innerHTML = `<p class="loading">That shelf isn't here any more. <a href="#/shelves">See all shelves</a></p>`; return; }
+      const [subjects, requests] = await Promise.all([this.store.subjects(id), this.store.requests(id)]);
+      this.shelf = shelf; this.subjects = subjects; this.requests = requests;
+      root.innerHTML = `
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="#/shelves">Shelves</a><span aria-hidden="true">/</span><span>${esc(shelf.name)}</span></nav>
+        <div class="shelf-head">
+          <div><h1 class="shelf-title">${esc(shelf.name)} shelf</h1>
+          <p class="shelf-sub">${esc(shelf.description || "")}</p></div>
+          <button type="button" class="btn primary" id="askVideo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Ask for a video</button>
+        </div>
+        ${this.localNote()}
+        ${subjects.length ? "" : `<p class="empty">No subjects yet.${this.creator ? " Add the first one below." : ""}</p>`}
+        <nav class="jump" aria-label="Subjects">${subjects.map((s, i) => `<a class="chip tint-${TINTS[i % TINTS.length]}" href="#sub-${s.id}">${esc(s.name)}</a>`).join("")}</nav>
+        <div id="subjects">${subjects.map((s, i) => this.subjectHTML(s, i)).join("")}</div>
+        ${this.creator ? `<button type="button" class="btn ghost add-subject" id="addSubject">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Add a subject</button>` : ""}`;
+      $("askVideo").onclick = () => this.openForm("request");
+      if (this.creator) $("addSubject").onclick = () => this.openForm("subject");
+      root.querySelectorAll(".jump a").forEach((a) => a.addEventListener("click", (e) => {
+        e.preventDefault(); document.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" });
+      }));
+      await Promise.all(subjects.map((s) => this.loadMore(s.id)));
+    } catch (e) { this.showError(root, e); }
+  }
+
+  subjectHTML(s, i) {
+    return `<section class="subject tint-${TINTS[i % TINTS.length]}" id="sub-${s.id}" aria-labelledby="h-${s.id}">
+      <div class="subject-head">
+        <h2 id="h-${s.id}">${esc(s.name)}</h2>
+        <button type="button" class="btn ghost small" data-ask="${s.id}">Ask for a ${esc(s.name)} video</button>
+      </div>
+      <ul class="vids" data-sub="${s.id}" data-n="0" aria-live="polite"></ul>
+      <button type="button" class="btn ghost more" data-more="${s.id}" hidden>Load more</button>
+      ${this.requestsHTML(s)}
+    </section>`;
+  }
+
+  requestsHTML(s) {
+    const rs = this.requests.filter((r) => r.subject_id === s.id);
+    if (!rs.length) return "";
+    return `<div class="asked"><h3>Asked for, not made yet</h3><ul>${rs.map((r) => `
+      <li><span class="asked-topic">${esc(r.topic)}</span>
+        <button type="button" class="metoo ${voted(r.id) ? "on" : ""}" data-vote="${r.id}" ${voted(r.id) ? "disabled" : ""}
+          aria-label="${voted(r.id) ? "You asked for this" : "Me too"}: ${r.votes} ${r.votes === 1 ? "person wants" : "people want"} this">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.2C1.1 8.6 3.2 5 6.6 5c2 0 3.6 1.1 4.4 2.6h2C13.8 6.1 15.4 5 17.4 5c3.4 0 5.5 3.6 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg>
+          <b>${r.votes}</b><span>${voted(r.id) ? "Asked" : "Me too"}</span></button>
+        ${this.creator ? `<button type="button" class="btn small primary" data-make="${r.id}">Make it</button>` : ""}
+      </li>`).join("")}</ul></div>`;
+  }
+
+  /** The next 3 videos of a subject (the first call shows the first 3). */
+  async loadMore(subjectId) {
+    const ul = document.querySelector(`.vids[data-sub="${subjectId}"]`), more = document.querySelector(`[data-more="${subjectId}"]`);
+    if (!ul) return;
+    more.disabled = true; more.textContent = "Loading…";
+    const n = +ul.dataset.n;
+    try {
+      const { items, more: hasMore } = await this.store.videos(subjectId, n);
+      for (const v of items) ul.appendChild(await this.card(v));
+      ul.dataset.n = n + items.length;
+      if (!n && !items.length) ul.innerHTML = `<li class="none">No videos here yet. Ask for one!</li>`;
+      more.hidden = !hasMore;
+      if (n && items[0]) ul.children[n].querySelector("button").focus({ preventScroll: true });
+    } catch (e) { more.hidden = false; more.textContent = "Try again"; more.disabled = false; return; }
+    more.disabled = false; more.textContent = "Load more";
+  }
+
+  async card(v) {
+    const li = document.createElement("li");
+    const thumb = await fileUrl(this.store, v.thumb);
+    li.innerHTML = `<button type="button" class="vid" aria-label="Watch ${esc(v.title)}">
+      <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : ""}
+        <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+        ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}</span>
+      <span class="vid-title">${esc(v.title)}</span></button>`;
+    li.firstElementChild.onclick = () => this.watch(v);
+    return li;
+  }
+
+  /* ------------------------------------------------------------------ watching */
+  async watch(v) {
+    const d = $("watchDlg"), src = await fileUrl(this.store, v.file);
+    $("watchTitle").textContent = v.title;
+    const vid = $("watchVideo");
+    vid.src = src; vid.poster = await fileUrl(this.store, v.thumb);
+    const a = $("watchDl"); a.href = src; a.download = `${v.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson"}.mp4`;
+    d.showModal();
+    vid.play().catch(() => {});
+  }
+
+  /* ------------------------------------------------------------------ forms: request, subject, shelf */
+  openForm(kind, subjectId) {
+    const d = $("formDlg"), f = $("shelfForm");
+    f.dataset.kind = kind;
+    $("formErr").textContent = ""; $("formOk").hidden = true; f.hidden = false;
+    const subSel = $("fSubject"), list = $("fIdeas");
+    $("fSubjectRow").hidden = kind !== "request";
+    $("fDescRow").hidden = kind !== "shelf";
+    $("fDesc").value = "";
+    $("fText").value = "";
+    if (kind === "request") {
+      $("formTitle").textContent = `Ask for a video on the ${this.shelf.name} shelf`;
+      $("fTextLabel").textContent = "What should the video teach?";
+      $("fText").placeholder = "For example: how to find the mean";
+      $("fNote").textContent = "Just the topic. Please don't type your name or anything about you. Requests can be seen by everyone.";
+      subSel.innerHTML = this.subjects.map((s) => `<option value="${s.id}" ${s.id === subjectId ? "selected" : ""}>${esc(s.name)}</option>`).join("");
+      const ideas = () => {
+        const sub = this.subjects.find((s) => s.id === subSel.value);
+        list.innerHTML = (sub ? this.suggest(sub.name) : []).map((t) => `<option value="${esc(t)}">`).join("");
+      };
+      subSel.onchange = ideas; ideas();
+      $("fSubmit").textContent = "Send request";
+    } else if (kind === "subject") {
+      $("formTitle").textContent = `Add a subject to the ${this.shelf.name} shelf`;
+      $("fTextLabel").textContent = "Subject name";
+      $("fText").placeholder = "For example: Music";
+      $("fNote").textContent = "It appears as a heading on the shelf.";
+      list.innerHTML = "";
+      $("fSubmit").textContent = "Add subject";
+    } else {
+      $("formTitle").textContent = "Make a new shelf";
+      $("fTextLabel").textContent = "Shelf name";
+      $("fText").placeholder = "For example: Grade 4 revision";
+      $("fNote").textContent = "Add subjects to it after you make it.";
+      list.innerHTML = "";
+      $("fSubmit").textContent = "Make shelf";
+    }
+    d.showModal();
+    $("fText").focus();
+  }
+
+  async submitForm() {
+    const f = $("shelfForm"), kind = f.dataset.kind, err = $("formErr");
+    const text = cleanLine($("fText").value, kind === "request" ? 80 : 60);
+    const desc = cleanLine($("fDesc").value, 200);
+    err.textContent = "";
+    if (text.length < 3) { err.textContent = kind === "request" ? "Type a topic first." : "Type a name first."; return; }
+    for (const [t, k] of [[text, kind === "request" ? "request" : "name"], [desc, "name"]]) {
+      const c = checkText(t, k);
+      if (!c.ok) { err.textContent = c.reason; return; }
+    }
+    $("fSubmit").disabled = true;
+    try {
+      if (kind === "request") {
+        const r = await this.store.createRequest({ shelf_id: this.shelf.id, subject_id: $("fSubject").value, topic: text });
+        f.hidden = true; $("formOk").hidden = false;
+        $("formOkText").textContent = r.existing ? `Someone already asked for “${r.topic}”. We added your vote, so it moves up the list.`
+          : `Thanks! “${text}” is on the list. When someone makes it, it will appear on the shelf.`;
+        this.showShelf(this.shelf.id);
+      } else if (kind === "subject") {
+        if (this.subjects.some((s) => s.name.toLowerCase() === text.toLowerCase())) { err.textContent = "That subject is already on this shelf."; return; }
+        await this.store.createSubject(this.shelf.id, text);
+        $("formDlg").close(); this.showShelf(this.shelf.id);
+      } else {
+        const s = await this.store.createShelf({ name: text, description: desc });
+        this.cache.shelves = null;
+        $("formDlg").close(); location.hash = `#/shelf/${encodeURIComponent(s.id)}`;
+      }
+    } catch (e) { err.textContent = e.message || "That didn't work. Try again."; }
+    finally { $("fSubmit").disabled = false; }
+  }
+
+  bindDialogs() {
+    $("shelfForm").addEventListener("submit", (e) => { e.preventDefault(); this.submitForm(); });
+    document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+    $("watchDlg").addEventListener("close", () => { const v = $("watchVideo"); v.pause(); v.removeAttribute("src"); v.load(); });
+    // click outside a dialog's box closes it
+    document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+    $("shelfView").addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.more) this.loadMore(b.dataset.more);
+      else if (b.dataset.ask) this.openForm("request", b.dataset.ask);
+      else if (b.dataset.vote) {
+        b.disabled = true;
+        try { await this.store.vote(b.dataset.vote); const r = this.requests.find((x) => x.id === b.dataset.vote); r.votes++;
+          b.classList.add("on"); b.querySelector("b").textContent = r.votes; b.querySelector("span").textContent = "Asked"; }
+        catch { b.disabled = false; }
+      } else if (b.dataset.make) {
+        const r = this.requests.find((x) => x.id === b.dataset.make);
+        if (r) this.onMake(r.topic, { shelf_id: r.shelf_id, subject_id: r.subject_id, request_id: r.id });
+      }
+    });
+  }
+
+  localNote() {
+    return this.store.mode === "local"
+      ? `<p class="local-note">These shelves are only on this computer for now. When the shared shelf is switched on, everyone will see the same videos.</p>` : "";
+  }
+  showError(root, e) { root.innerHTML = `<p class="loading">${esc(e.message || "The shelf couldn't load.")} <a href="${esc(location.hash || "#/shelves")}" onclick="location.reload()">Try again</a></p>`; }
+}
+
+/* ================================================================== "Add to a shelf" on the maker page */
+/** A still picture for the shelf card: the frame at `at` seconds of the MP4, as a JPEG. */
+export function thumbnail(blob, at = 1.6) {
+  return new Promise((ok) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(blob);
+    const done = (b) => { URL.revokeObjectURL(url); ok(b); };
+    v.muted = true; v.preload = "auto"; v.src = url;
+    v.onloadeddata = () => { v.currentTime = Math.min(at, (v.duration || at) / 2); };
+    v.onseeked = () => {
+      const c = document.createElement("canvas"); c.width = 640; c.height = 360;
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob((b) => done(b), "image/jpeg", 0.82);
+    };
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 15000);
+  });
+}
+
+export class PublishPanel {
+  constructor(store) {
+    this.store = store; this.video = null; this.ctx = {};
+    $("pubShelf").onchange = () => this.fillSubjects();
+    $("pubGo").onclick = () => this.publish();
+  }
+
+  /** A new lesson started: remember where it was asked for (if it came from a request). */
+  reset(ctx = {}) { this.ctx = ctx; this.video = null; $("publish").hidden = true; $("pubDone").hidden = true; $("pubForm").hidden = false; $("pubErr").textContent = ""; }
+
+  /** The MP4 is ready: offer to put it on a shelf. lesson = the planned lesson (all its text is safety-checked). */
+  async ready(video, lesson) {
+    this.video = video; this.lesson = lesson;
+    $("pubTitle").value = lesson.outline.title || lesson.topic;
+    try {
+      const shelves = await this.store.shelves();
+      $("pubShelf").innerHTML = shelves.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+      $("pubShelf").value = this.ctx.shelf_id && shelves.some((s) => s.id === this.ctx.shelf_id) ? this.ctx.shelf_id : (shelves.find((s) => s.id === "pep") || shelves[0] || {}).id;
+      await this.fillSubjects();
+      $("publish").hidden = false;
+    } catch { /* shelf unreachable: the download still works */ }
+  }
+
+  async fillSubjects() {
+    const subs = await this.store.subjects($("pubShelf").value);
+    $("pubSubject").innerHTML = subs.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+    if (this.ctx.subject_id && subs.some((s) => s.id === this.ctx.subject_id)) $("pubSubject").value = this.ctx.subject_id;
+    $("pubGo").disabled = !subs.length;
+  }
+
+  async publish() {
+    const err = $("pubErr"), title = cleanLine($("pubTitle").value, 80);
+    err.textContent = "";
+    if (!this.video || !$("pubSubject").value) return;
+    if (title.length < 2) { err.textContent = "Give the video a title."; return; }
+    const c = checkText(title, "name");
+    if (!c.ok) { err.textContent = c.reason; return; }
+    $("pubGo").disabled = true;
+    try {
+      const thumb = await thumbnail(this.video.blob);
+      const shelf_id = $("pubShelf").value, subject_id = $("pubSubject").value;
+      await this.store.publish({ shelf_id, subject_id, title, topic: this.lesson.topic, blob: this.video.blob, thumb,
+        seconds: this.video.seconds, request_id: this.ctx.shelf_id === shelf_id ? this.ctx.request_id : null },
+        (step) => { $("pubGo").textContent = step; });
+      $("pubForm").hidden = true; $("pubDone").hidden = false;
+      $("pubLink").href = `#/shelf/${encodeURIComponent(shelf_id)}`;
+      $("pubLink").textContent = `See it on the ${$("pubShelf").selectedOptions[0].textContent} shelf`;
+    } catch (e) { err.textContent = e.message || "It couldn't be added. Try again."; }
+    finally { $("pubGo").disabled = false; $("pubGo").textContent = "Add to shelf"; }
+  }
+}

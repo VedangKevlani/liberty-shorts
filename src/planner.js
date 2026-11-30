@@ -71,6 +71,10 @@ A lesson has 6 scenes: intro, terms, walkthrough1, walkthrough2, hook, closing. 
 
 Writing the narration:
 - Talk to one curious 10-year-old: friendly, clear, everyday words. Explain any hard word in the same sentence.
+- Tell it like a little story: open with a question or a small everyday moment, and follow it through the scenes,
+  so the child wants to know what happens next. Story never replaces facts: every sentence still teaches.
+- Easy to digest: one idea at a time, in the order a child needs it.
+- Safe and kind for children: nothing frightening, violent, rude, unkind or unsuitable for school.
 - 2 or 3 short sentences per scene (about 25 words). Every sentence teaches one real thing about the topic.
 - Stay exactly on the topic. Be correct: check every fact and every calculation.
 - No filler. Never start with "Imagine". Never say "This shows", "In this scene", "Let's dive in" or "As you can see".
@@ -109,7 +113,7 @@ QUESTION: a question the child can answer after the lesson | ANSWER: its answer`
 
 const LESSON_PROMPT = `Now write the lesson as JSON, using only your notes. Every scene must be about the topic.
 - title: a short, friendly title (6 words or fewer).
-- intro: 2 sentences that make the child curious about the topic.
+- intro: 2 sentences that start a tiny story or puzzle about the topic and make the child curious.
 - terms: the WORDS from your notes (labels are just the words).
 - walkthrough1: the first STEPS. For maths or anything calculated, start the worked EXAMPLE (block worked_example, labels are the numbers at each step).
 - walkthrough2: the remaining STEPS, through to the result. Do not repeat walkthrough1.
@@ -120,9 +124,21 @@ Pick each scene's block so the picture fits what that scene says.`;
 // so the model only writes the parts it is good at.
 const MATHS_LESSON_PROMPT = `Now write the start of the lesson as JSON, using only your notes:
 - title: a short, friendly title (6 words or fewer).
-- intro: 2 sentences that make the child curious about the topic. Don't do any calculation in the intro.
+- intro: 2 sentences that start a tiny story or puzzle about the topic and make the child curious. Don't do any calculation in the intro.
 - terms: the WORDS from your notes (block term_cards; labels are just the words).
 The worked example, the common mistake and the closing question are added for you.`;
+
+// The topic check before any lesson is written (planner.suitable). The deterministic rules in safety.js run first.
+const SAFETY_PROMPT = `You decide whether a topic is suitable for a short school lesson video for children aged 8 to 12.
+Suitable: school subjects (maths, science, reading, writing, history, geography, social studies, art, music, sport,
+health), how things work, nature, animals, space, everyday life, and topics that teach children to stay safe
+(for example "using medicines safely", "why smoking is harmful", "staying safe online", "what to do in a hurricane").
+History and social studies, including hard history such as slavery or wars, are suitable when taught for school.
+Not suitable: sexual content; violence, weapons or how to hurt anyone; how to get or use drugs, alcohol, tobacco or
+vapes; self-harm or suicide; hate or insults about any group; gambling; crime, hacking, cheating or bullying;
+gory or frightening content; rude words; anything asking for or sharing personal information; nonsense that is not
+a topic. If unsure, answer not suitable.
+Answer as JSON: {"suitable": true or false, "reason": "a few words"}.`;
 
 // Off-topic intros: the 1.7B twice opened a fractions lesson with the bike example's subject.
 const EXAMPLE_SUBJECT = /(bikes?|bicycles?|gears?|pedals?|pedalling)/i;
@@ -296,6 +312,20 @@ export class Planner {
     return { text, usage, ms, tokens: usage?.completion_tokens || n };
   }
 
+  /**
+   * Before writing anything: is this a suitable school topic for a child aged 8-12? A separate short conversation
+   * (not part of the lesson's), at temperature 0. Returns { ok, reason }. Unreadable answers count as not suitable.
+   */
+  async suitable(topic) {
+    const schema = { type: "object", properties: { suitable: { type: "boolean" }, reason: { type: "string" } }, required: ["suitable", "reason"], additionalProperties: false };
+    const r = await this._ask([
+      { role: "system", content: SAFETY_PROMPT },
+      { role: "user", content: `Topic: ${JSON.stringify(topic)}` },
+    ], schema, { temperature: 0, maxTokens: 80 });
+    try { const v = parse(r.text); return { ok: v.suitable === true, reason: String(v.reason || "") }; }
+    catch { return { ok: false, reason: "no clear answer" }; }
+  }
+
   /** Step 1: teaching notes (plain text). Returns {text, notes, ms}. */
   async notes(topic, { onToken } = {}) {
     this.topic = topic;
@@ -408,7 +438,7 @@ Your STEPS must describe this same method. For QUESTION use exactly: What is ${t
       properties: { scene: { type: "string", enum: keys }, problem: { type: "string", minLength: 5, maxLength: 220 } },
       required: ["scene", "problem"], additionalProperties: false } } }, required: ["problems"], additionalProperties: false };
     const ex = this.example ? ` The correct worked example is: ${this.example.problem} = ${this.example.answer} (${this.example.steps.join(" ")})` : "";
-    this.messages.push({ role: "user", content: `Now check this lesson like a strict teacher before a child sees it. List every statement that is false, misleading, a wrong method or calculation, or not about "${this.topic}". Check each fact and number carefully.${ex} If everything is correct, return an empty list.` });
+    this.messages.push({ role: "user", content: `Now check this lesson like a strict teacher before a child sees it. List every statement that is false, misleading, a wrong method or calculation, frightening or unsuitable for a child aged 8 to 12, or not about "${this.topic}". Check each fact and number carefully.${ex} If everything is correct, return an empty list.` });
     const r = await this._ask(this.messages, schema, { temperature: 0.1, maxTokens: 360 });
     this.messages.push({ role: "assistant", content: r.text });
     try { return parse(r.text).problems.filter((p) => keys.includes(p.scene)); } catch { return []; }

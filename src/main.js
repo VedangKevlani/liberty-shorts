@@ -10,6 +10,10 @@ import { makeLesson, EST } from "./lesson.js";
 import { exportMP4 } from "./export.js";
 import { loadWords } from "./words.js";
 import { WaitingRoom } from "./wait.js";
+import { checkText } from "./safety.js";
+import { canCreate, isHandheld } from "./device.js";
+import { openStore } from "./store.js";
+import { Shelves, PublishPanel } from "./shelf.js";
 
 // the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
 for (const [id, fn] of Object.entries(EXTRA)) if (!BLOCKS[id]) BLOCKS[id] = fn;
@@ -24,6 +28,9 @@ const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"
 window.__app = { log: logLines };
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
+let store, shelves, publish, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
+const handheld = isHandheld();
+const able = canCreate();
 const ui = new PlayerUI();
 const wait = new WaitingRoom();
 window.__app.wait = wait;
@@ -42,17 +49,15 @@ function renderReadiness() {
   $("go").querySelector(".go-label").textContent = done ? (busy ? "Making…" : "Make my video") : "Getting ready…";
 }
 
-function unsupported() {
-  if (!("gpu" in navigator)) return "It doesn't support WebGPU, which the lesson writer needs.";
-  if (!("VideoEncoder" in window)) return "It can't make video files.";
-  return null;
-}
-
-async function setup() {
+// The maker starts (and downloads/loads the models) only when the student opens it, on a computer that can make videos.
+let makerStarted = false;
+async function startMaker() {
+  if (makerStarted) return;
+  makerStarted = true;
   IDEAS.forEach((t) => {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = t;
-    b.onclick = () => { $("topic").value = t; $("topic").focus(); };
+    b.onclick = () => { $("topic").value = t; $("topic").focus(); forShelf = null; $("forRequest").hidden = true; };
     $("ideas").appendChild(b);
   });
   Object.entries(VOICES).forEach(([id, name], i) => {
@@ -60,7 +65,7 @@ async function setup() {
       `<label><input type="radio" name="voice" value="${id}" ${i === 0 ? "checked" : ""}><span>${name}</span></label>`);
   });
   renderReadiness();
-  const why = unsupported() || (!(await navigator.gpu.requestAdapter()) && "No graphics chip was found that WebGPU can use.");
+  const why = (!able.ok && able.why) || (!(await navigator.gpu.requestAdapter()) && "No graphics chip was found that WebGPU can use.");
   if (why) {
     $("unsupported").hidden = false; $("unsupportedWhy").textContent = why;
     $("readiness").hidden = true;
@@ -123,6 +128,10 @@ $("hear").addEventListener("click", async () => {
 async function make(topic) {
   if (busy) return;
   busy = true; lastVideo = null; lastTopic = topic;
+  // a request from the shelf: keep its shelf and subject; it fulfils the request only if the topic wasn't changed
+  const ctx = forShelf ? { shelf_id: forShelf.shelf_id, subject_id: forShelf.subject_id,
+    request_id: forShelf.topic.toLowerCase() === topic.toLowerCase() ? forShelf.request_id : null } : {};
+  publish.reset(ctx);
   renderReadiness();
   document.body.classList.add("has-lesson");
   $("lesson").hidden = false; $("again").hidden = true;
@@ -204,12 +213,14 @@ async function make(topic) {
     log(`video ready ${((performance.now() - t0) / 1000).toFixed(1)} s after pressing the button`);
     $("dl").disabled = false; $("dlLabel").textContent = `Download video · ${(v.blob.size / 1e6).toFixed(1)} MB`;
     $("dlState").textContent = "Your video is ready.";
+    publish.ready(v, lesson);
   } catch (err) {
     console.error(err);
     log("error: " + (err && err.stack || errText(err)) + (err && err.details ? "\n  unverified: " + err.details.join("\n  ") : ""));
     wait.close(); $("player").hidden = false;
     const gpuLost = /device was lost|already been disposed/i.test(errText(err));
-    ui.failed(err && err.message === "UNVERIFIED"
+    ui.failed(err && err.message === "UNSAFE" ? err.reason
+      : err && err.message === "UNVERIFIED"
       ? "I couldn't make a lesson I'm sure is completely correct, so I didn't make the video. Try again, or word your topic a little differently."
       : gpuLost
         ? "This computer ran out of graphics memory. Close other tabs and apps, then reload the page and try again."
@@ -233,10 +244,18 @@ $("ask").addEventListener("submit", (e) => {
   e.preventDefault();
   const topic = $("topic").value.trim();
   if (!topic) { $("topic").focus(); return; }
+  const rule = checkText(topic, "topic");   // before anything starts: the student sees why straight away
+  if (!rule.ok) { showTopicProblem(rule.reason); return; }
   make(topic);
 });
+function showTopicProblem(text) {
+  $("unsupported").hidden = false;
+  $("unsupported").innerHTML = `<b>Let's try another topic.</b> ${text.replace(/^Let's pick a different topic\. /, "")}`;
+  $("topic").focus();
+}
+$("topic").addEventListener("input", () => { if (/Let's try another topic/.test($("unsupported").textContent)) $("unsupported").hidden = true; });
 $("retry").addEventListener("click", () => lastTopic && make(lastTopic));
-$("again").addEventListener("click", () => { $("topic").value = ""; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+$("again").addEventListener("click", () => { $("topic").value = ""; forShelf = null; $("forRequest").hidden = true; $("topic").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); });
 
 $("dl").addEventListener("click", () => {
   if (!lastVideo) return;
@@ -247,4 +266,44 @@ $("dl").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 });
 
-setup();
+/* ------------------------------------------------------------------ pages: #/make, #/shelves, #/shelf/<id> */
+function route() {
+  const h = location.hash || "";
+  const m = h.match(/^#\/shelf\/(.+)$/);
+  let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : null;
+  if (!page || (page === "make" && handheld)) page = handheld ? "shelf" : "make";   // home: the shelf on phones and tablets
+  const makeOn = page === "make";
+  $("makeView").hidden = !makeOn; $("shelfView").hidden = makeOn;
+  $("navMake").removeAttribute("aria-current"); $("navShelf").removeAttribute("aria-current");
+  $(makeOn ? "navMake" : "navShelf").setAttribute("aria-current", "page");
+  document.title = makeOn ? "Make a video · Liberty Shorts" : "Shelves · Liberty Shorts";
+  if (makeOn) { startMaker(); return; }
+  if (page === "shelves") shelves.showList();
+  else shelves.showShelf(m ? decodeURIComponent(m[1]) : "pep");
+  if (h && h !== "#") $("main").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+async function boot() {
+  try { pep = await (await fetch("pep.json")).json(); } catch { /* suggestions are optional */ }
+  const seed = [{ id: "pep", name: "PEP", description: "Short video lessons for the Primary Exit Profile, grades 4 to 6.", sort: 1,
+    subjects: pep.subjects.filter((s) => s.pep).map((s) => s.name) }];
+  if (!seed[0].subjects.length) seed[0].subjects = ["Mathematics", "Science", "Social Studies", "Language Arts"];
+  store = await openStore(seed);
+  window.__app.store = store;
+  log(`device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
+  const suggest = (name) => (pep.subjects.find((s) => s.name.toLowerCase() === name.toLowerCase())?.topics || []).map((t) => t.title);
+  shelves = new Shelves(store, { creator: able.ok, suggest, onMake: (topic, ctx) => {
+    forShelf = { topic, ...ctx };
+    location.hash = "#/make";
+    $("topic").value = topic;
+    $("forRequest").hidden = false;
+    $("forRequest").textContent = `Someone asked for this video. When it's ready, add it to the shelf so they can watch it.`;
+  } });
+  publish = new PublishPanel(store);
+  window.__app.publish = publish;
+  // only page addresses (#/...) change the page; in-page links such as the skip link don't
+  window.addEventListener("hashchange", () => { if (!location.hash || location.hash.startsWith("#/")) route(); });
+  route();
+}
+boot();

@@ -23,6 +23,34 @@ the browser's address bar keeps them stored permanently.
 
 **Needs:** a recent Chrome or Edge on a computer with WebGPU.
 
+## Shelves
+
+Phones and tablets can't make videos (their browsers crash under the models), so they get the **shelves** only:
+watch videos, and ask for ones that aren't there yet. Laptops and desktops can also make videos, make requested
+videos ("Make it"), put them on a shelf, add subjects (headings) and make new shelves. Each subject shows 3 videos,
+then 3 more each time someone presses "Load more".
+
+**Safety.** Every topic, request, title, subject and shelf name goes through fixed safety rules (`src/safety.js`), and
+requests may not contain names, phone numbers, emails, addresses or links. Before writing a lesson, the lesson writer
+also checks that the topic suits a school lesson for ages 8 to 12. The fact-check reviews the finished lesson for
+anything unsuitable, and then every word of it goes through the rules again. No accounts and no personal information
+are stored.
+
+**Switching on the shared shelf (once, free).** Until you do this, shelves are saved only in each browser.
+1. Create a free project at supabase.com.
+2. Open SQL Editor, paste `supabase/setup.sql`, and run it. This makes the tables, the security rules, the file
+   storage, and the PEP shelf with its subjects.
+3. Under Project Settings > API, copy the Project URL and the `anon` `public` key into `public/shelf-config.json`.
+   The anon key is safe to publish: the security rules only let it read and add, never change or delete.
+4. Rebuild and republish.
+
+**Keeping it awake.** Supabase pauses free projects after 7 days without activity.
+`.github/workflows/keepalive.yml` reads the shelf every 3 days. If a run fails, GitHub emails you; restore the
+project from the Supabase dashboard.
+
+**Removing something unsuitable.** In Supabase, open Table Editor, find the row (videos, requests, subjects or
+shelves), and tick `hidden`. It disappears from the site at once.
+
 ## Building
 
 The animation blocks come from the `design-lab` project, which is expected next to this folder.
