@@ -39,6 +39,7 @@ export class Shelves {
     this.cache = { shelves: null };
     this.signedIn = false;   // set by main.js: a signed-in teacher is counted by their account, never asked who they are
     this.userId = null;      // set by main.js: the signed-in account, so its own videos get a Remove button
+    this.isSuper = false;    // set by main.js: the site owner may rename any shelf or subject
     $("fWho").innerHTML = whoHTML("f");
     $("whoFields").innerHTML = whoHTML("w");
     this.bindDialogs();
@@ -125,6 +126,8 @@ export class Shelves {
         <div class="shelf-head">
           <div><h1 class="shelf-title">${esc(shelf.name)} shelf</h1>
           <p class="shelf-sub">${esc(shelf.description || "")}</p></div>
+          ${this.mayEdit(shelf) ? `<button type="button" class="btn ghost" id="editShelf">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2zM19.7 7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.5 1.5 2.8 2.8 2-1z"/></svg>Edit shelf</button>` : ""}
           <button type="button" class="btn primary" id="askVideo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Ask for a video</button>
         </div>
@@ -152,6 +155,7 @@ export class Shelves {
         ${this.creator ? `<button type="button" class="btn ghost add-subject" id="addSubject">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Add a subject</button>` : ""}`;
       $("askVideo").onclick = () => this.openForm("request");
+      if ($("editShelf")) $("editShelf").onclick = () => this.openForm("editShelf");
       if (this.creator) $("addSubject").onclick = () => this.openForm("subject");
       if (subjects.length) {
         let wait;
@@ -192,6 +196,7 @@ export class Shelves {
     return `<section class="subject tint-${TINTS[i % TINTS.length]}" id="sub-${s.id}" aria-labelledby="h-${s.id}">
       <div class="subject-head">
         <h2 id="h-${s.id}">${esc(s.name)}</h2>
+        ${this.mayEdit(s, this.shelf) ? `<button type="button" class="link-btn rename" data-rename="${s.id}" aria-label="Rename ${esc(s.name)}">Rename</button>` : ""}
         <button type="button" class="btn ghost small" data-ask="${s.id}">Ask for a ${esc(s.name)} video</button>
       </div>
       <ul class="vids" data-sub="${s.id}" data-n="0" aria-live="polite"></ul>
@@ -309,7 +314,14 @@ export class Shelves {
     vid.play().catch(() => {});
   }
 
-  /* ------------------------------------------------------------------ forms: request, subject, shelf */
+  /** May the signed-in teacher rename this shelf (or this subject of `shelf`)? The database checks it too. */
+  mayEdit(row, shelf = null) {
+    if (this.store.mode === "local") return true;
+    if (!this.userId) return false;
+    return this.isSuper || row.created_by === this.userId || (!!shelf && shelf.created_by === this.userId);
+  }
+
+  /* ------------------------------------------------------------------ forms: request, subject, shelf, renaming */
   openForm(kind, subjectId, text = "") {
     const d = $("formDlg"), f = $("shelfForm");
     f.dataset.kind = kind;
@@ -317,9 +329,10 @@ export class Shelves {
     const subSel = $("fSubject"), list = $("fIdeas");
     $("fSubjectRow").hidden = kind !== "request";
     $("fWho").hidden = kind !== "request";
-    $("fDescRow").hidden = kind !== "shelf";
+    $("fDescRow").hidden = kind !== "shelf" && kind !== "editShelf";
     $("fDesc").value = "";
     $("fText").value = text;
+    f.dataset.target = subjectId || "";
     if (kind === "request") {
       $("formTitle").textContent = `Ask for a video on the ${this.shelf.name} shelf`;
       $("fTextLabel").textContent = "What should the video teach?";
@@ -340,6 +353,21 @@ export class Shelves {
       $("fNote").textContent = "It appears as a heading on the shelf.";
       list.innerHTML = "";
       $("fSubmit").textContent = "Add subject";
+    } else if (kind === "editShelf") {
+      $("formTitle").textContent = "Edit this shelf";
+      $("fTextLabel").textContent = "Shelf name";
+      $("fText").value = this.shelf.name; $("fDesc").value = this.shelf.description || "";
+      $("fNote").textContent = "Videos, subjects and requests stay where they are.";
+      list.innerHTML = "";
+      $("fSubmit").textContent = "Save";
+    } else if (kind === "editSubject") {
+      const sub = this.subjects.find((x) => x.id === subjectId) || {};
+      $("formTitle").textContent = "Rename this subject";
+      $("fTextLabel").textContent = "Subject name";
+      $("fText").value = sub.name || "";
+      $("fNote").textContent = "Its videos and requests stay with it.";
+      list.innerHTML = "";
+      $("fSubmit").textContent = "Save";
     } else {
       $("formTitle").textContent = "Make a new shelf";
       $("fTextLabel").textContent = "Shelf name";
@@ -376,6 +404,15 @@ export class Shelves {
         saveClass(who);
         f.hidden = true; $("formOk").hidden = false;
         $("formOkText").textContent = `Thanks! Your teachers can see your request for “${text}”. When the video is made, it will appear on the shelf.`;
+      } else if (kind === "editShelf") {
+        await this.store.renameShelf(this.shelf.id, text, desc);
+        this.cache.shelves = null;
+        $("formDlg").close(); this.showShelf(this.shelf.id);
+      } else if (kind === "editSubject") {
+        const id = f.dataset.target;
+        if (this.subjects.some((s) => s.id !== id && s.name.toLowerCase() === text.toLowerCase())) { err.textContent = "That subject is already on this shelf."; return; }
+        await this.store.renameSubject(id, text);
+        $("formDlg").close(); this.showShelf(this.shelf.id);
       } else if (kind === "subject") {
         if (this.subjects.some((s) => s.name.toLowerCase() === text.toLowerCase())) { err.textContent = "That subject is already on this shelf."; return; }
         await this.store.createSubject(this.shelf.id, text);
@@ -400,6 +437,7 @@ export class Shelves {
       if (!b) return;
       if (b.dataset.more) this.loadMore(b.dataset.more);
       else if (b.dataset.ask) this.openForm("request", b.dataset.ask);
+      else if (b.dataset.rename) this.openForm("editSubject", b.dataset.rename);
       else if (b.dataset.askq) this.openForm("request", this.view.subject || undefined, b.dataset.askq);
     });
     // which class: Save remembers it on this device; Skip asks again next time the tab is opened

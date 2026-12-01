@@ -95,6 +95,24 @@ and classes are not.
 If the site address changes (for example a renamed repository), update the link in alert emails:
 `update alert_settings set site = 'https://…/';`
 
+**Smaller videos (once, after update-4.sql).** Shelf videos are re-encoded with x264 by a GitHub job
+(`.github/workflows/shrink.yml`, every 30 minutes): about 60% smaller, same look, plays everywhere. Teachers publish as
+before; within half an hour the shelf switches to the smaller file, and the old copy is deleted only after the new one
+is uploaded, checked (same length, picture and sound) and in use. The job signs in as a "robot" account that can only
+do this. To switch it on:
+
+1. Run `supabase/update-5.sql` in the SQL Editor (it also lets teachers rename their shelves and subjects).
+2. Authentication > Users > Add user > Create new user: an email that isn't anyone's (for example
+   `shelf-robot@example.com`), a long random password, "Auto Confirm User" ticked. Then in the SQL Editor:
+   `update profiles set role = 'robot', approved_at = now() where email = 'shelf-robot@example.com';`
+3. On GitHub, in the repository: Settings > Secrets and variables > Actions > New repository secret, twice:
+   `SHELF_ROBOT_EMAIL` and `SHELF_ROBOT_PASSWORD`, with that email and password.
+4. Actions > Shrink shelf videos > Run workflow. The first run shrinks every video already on the shelf (about a
+   minute each); its log lists each file's old and new size. Tick "Keep the old copies" to keep them in Storage.
+
+**Renaming.** "Edit shelf" (on a shelf's page) and "Rename" (beside a subject) appear for the site owner, and for the
+teacher who made that shelf or subject.
+
 **Removing something unsuitable.** In Supabase, open Table Editor, find the row (videos, requests, subjects or
 shelves), and tick `hidden`. It disappears from the site at once.
 

@@ -137,12 +137,14 @@ class SharedStore {
     this.saveSession(null); this.profile = null;
     if (s) fetch(`${this.url}/auth/v1/logout`, { method: "POST", headers: { apikey: this.key, Authorization: `Bearer ${s.access_token}` } }).catch(() => {});
   }
-  shelves() { return this.rest("shelves?select=id,name,description,sort&order=sort.asc,created_at.asc"); }
+  shelves() { return this.rest("shelves?select=id,name,description,sort,created_by&order=sort.asc,created_at.asc"); }
+  renameShelf(id, name, description) { return this.rpc("rename_shelf", { sid: id, new_name: name, new_description: description || "" }); }
+  renameSubject(id, name) { return this.rpc("rename_subject", { subid: id, new_name: name }); }
   async createShelf({ name, description }) {
     const [row] = await this.rest("shelves", { method: "POST", body: { id: `${slug(name)}-${uid().slice(0, 4)}`, name, description }, prefer: "return=representation" });
     return row;
   }
-  subjects(shelfId) { return this.rest(`subjects?select=id,shelf_id,name,sort&shelf_id=eq.${encodeURIComponent(shelfId)}&order=sort.asc,created_at.asc`); }
+  subjects(shelfId) { return this.rest(`subjects?select=id,shelf_id,name,sort,created_by&shelf_id=eq.${encodeURIComponent(shelfId)}&order=sort.asc,created_at.asc`); }
   async createSubject(shelfId, name) {
     const [row] = await this.rest("subjects", { method: "POST", body: { shelf_id: shelfId, name }, prefer: "return=representation" });
     return row;
@@ -268,6 +270,16 @@ class LocalStore {
   async shelves() { await this.db(); return this.byOrder(await this.all("shelves")); }
   async createShelf({ name, description }) { return this.put("shelves", { id: `${slug(name)}-${uid().slice(0, 4)}`, name, description, sort: 100, created_at: new Date().toISOString() }); }
   async subjects(shelfId) { await this.db(); return this.byOrder((await this.all("subjects")).filter((s) => s.shelf_id === shelfId)); }
+  async renameShelf(id, name, description) {
+    const sh = (await this.all("shelves")).find((x) => x.id === id);
+    if (sh) await this.put("shelves", { ...sh, name, description });
+  }
+  async renameSubject(id, name) {
+    const su = (await this.all("subjects")).find((x) => x.id === id);
+    if (!su) return;
+    if ((await this.subjects(su.shelf_id)).some((x) => x.id !== id && same(x.name, name))) throw new Error("That subject is already on this shelf.");
+    await this.put("subjects", { ...su, name });
+  }
   async createSubject(shelf_id, name) {
     if ((await this.subjects(shelf_id)).some((s) => same(s.name, name))) throw new Error("That subject is already on this shelf.");
     return this.put("subjects", { id: uid(), shelf_id, name, sort: 100, created_at: new Date().toISOString() });

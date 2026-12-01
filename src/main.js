@@ -526,7 +526,7 @@ function showNav() {
 function accountChanged() {
   teacher = account.isTeacher;
   shelves.creator = maker() && able.ok;
-  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null;
+  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null; shelves.isSuper = account.isSuper;
   showNav();
   log(account.signedIn ? `signed in (${account.role})` : "signed out");
 }
@@ -560,7 +560,7 @@ async function boot() {
   shelves = new Shelves(store, { creator: maker() && able.ok, suggest,
     notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "",
     onMake: (topic, ctx) => makeThis({ topic, ...ctx }) });
-  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null;
+  shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null; shelves.isSuper = account.isSuper;
   publish = new PublishPanel(store);
   window.__app.publish = publish;
   showNav();

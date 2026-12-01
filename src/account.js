@@ -22,7 +22,7 @@ function ago(iso) {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const n = (x) => Number(x || 0).toLocaleString();
 
-export const ROLE_NAME = { pending: "Waiting for approval", teacher: "Teacher", super: "Site owner", removed: "No access" };
+export const ROLE_NAME = { pending: "Waiting for approval", teacher: "Teacher", super: "Site owner", removed: "No access", robot: "Video shrinker (robot)" };
 const TEACHER_CAN = [
   "See and manage video requests from students (the Requests page)",
   "Make videos in the studio, on a laptop or desktop computer",
@@ -420,10 +420,10 @@ export class Account {
           <td>${esc(p.classes || "–")}</td><td>${day(p.created_at)}</td><td>${ago(p.last_sign_in_at)}</td>
           <td>${n(p.shelves)} / ${n(p.subjects)}</td><td>${n(p.videos)}</td><td>${n(p.handled)}</td><td>${n(p.class_requests)}</td>
           <td>${n(p.video_views)} / ${n(p.video_downloads)}</td><td>${n(p.own_views)} / ${n(p.own_downloads)}</td>
-          <td class="row-actions">${p.role === "super" ? "" : p.role === "teacher"
+          <td class="row-actions">${p.role === "super" || p.role === "robot" ? "" : p.role === "teacher"
             ? `<button type="button" class="btn ghost small" data-role="removed">Remove access</button>`
             : `<button type="button" class="btn ghost small" data-role="teacher">${p.role === "pending" ? "Approve" : "Give access"}</button>`}
-            ${p.role === "super" ? "" : `<button type="button" class="btn ghost small" data-temp="1">Temporary password</button><p class="temp-pw" hidden></p>`}</td>
+            ${p.role === "super" || p.role === "robot" ? "" : `<button type="button" class="btn ghost small" data-temp="1">Temporary password</button><p class="temp-pw" hidden></p>`}</td>
         </tr>`).join("")}</tbody></table></div>
       </section>
 

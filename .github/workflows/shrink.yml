@@ -1,0 +1,57 @@
+# Shrinks new shelf videos: every 30 minutes, any video not yet shrunk is re-encoded with x264 (about 60% smaller,
+# looks the same), switched over, and its old copy deleted (tools/shrink.mjs). Teachers publish as before.
+# Needs two repository secrets, SHELF_ROBOT_EMAIL and SHELF_ROBOT_PASSWORD (README, "Smaller videos").
+name: Shrink shelf videos
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      keep_old:
+        description: "Keep the old copies in Storage (don't delete them)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shrink
+  cancel-in-progress: false
+
+jobs:
+  shrink:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            public/shelf-config.json
+            tools/shrink.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Anything to shrink?
+        id: check
+        run: node tools/shrink.mjs
+        env:
+          CHECK_ONLY: "1"
+          SHELF_ROBOT_EMAIL: ${{ secrets.SHELF_ROBOT_EMAIL }}
+          SHELF_ROBOT_PASSWORD: ${{ secrets.SHELF_ROBOT_PASSWORD }}
+
+      - name: Install ffmpeg
+        if: steps.check.outputs.waiting != '0'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Shrink
+        if: steps.check.outputs.waiting != '0'
+        run: node tools/shrink.mjs
+        env:
+          KEEP_OLD: ${{ inputs.keep_old && '1' || '' }}
+          SHELF_ROBOT_EMAIL: ${{ secrets.SHELF_ROBOT_EMAIL }}
+          SHELF_ROBOT_PASSWORD: ${{ secrets.SHELF_ROBOT_PASSWORD }}
