@@ -254,6 +254,46 @@ export class Shelves {
     catch (e) { btn.disabled = false; btn.lastChild.textContent = "Remove"; alert(e.message || "It couldn't be removed. Try again."); }
   }
 
+  /* ------------------------------------------------------------------ saving a video to the device
+     A plain link to a video on another site opens it in the browser's player (on phones, a mini player) instead of
+     saving it: browsers ignore "download" on other sites' links. So:
+     - iPhone and iPad: the share sheet, whose "Save Video" puts it in Photos. The file is fetched on the first tap;
+       if fetching took too long for the share sheet to be allowed, the button asks for one more tap.
+     - everything else: the storage's own download link (?download=name), which the browser saves as a file. */
+  setupSave(v, src) {
+    const a = $("watchDl"), label = $("watchDlLabel");
+    const name = `${v.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson"}.mp4`;
+    const shared = this.store.mode === "shared";
+    a.href = shared ? `${src}${src.includes("?") ? "&" : "?"}download=${encodeURIComponent(name)}` : src;
+    a.download = name;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const sheet = ios && typeof navigator.canShare === "function";
+    label.textContent = sheet ? "Save video" : "Download";
+    let file = null, counted = false;
+    const count = () => { if (!counted) { counted = true; this.store.track("download", v.id, this.who()); } };
+    a.onclick = async (e) => {
+      if (!sheet) { count(); return; }   // the link downloads it
+      e.preventDefault();
+      if (a.dataset.busy) return;
+      try {
+        if (!file) {
+          a.dataset.busy = "1"; label.textContent = "Getting it ready…";
+          const blob = await (await fetch(src)).blob();
+          file = new File([blob], name, { type: "video/mp4" });
+          delete a.dataset.busy;
+        }
+        if (!navigator.canShare({ files: [file] })) { label.textContent = "Download"; location.href = a.href; count(); return; }
+        await navigator.share({ files: [file], title: v.title });
+        count(); label.textContent = "Save video";
+      } catch (err) {
+        delete a.dataset.busy;
+        if (err && err.name === "AbortError") { label.textContent = "Save video"; return; }        // closed the share sheet
+        if (err && err.name === "NotAllowedError" && file) { label.textContent = "Tap again to save"; return; }   // took too long
+        label.textContent = "Download"; location.href = a.href; count();                          // anything else: plain download
+      }
+    };
+  }
+
   /* ------------------------------------------------------------------ watching */
   async watch(v) {
     // the first video on this device: ask which class (once; Skip is remembered until the tab closes)
@@ -262,8 +302,7 @@ export class Shelves {
     $("watchTitle").textContent = v.title;
     const vid = $("watchVideo");
     vid.src = src; vid.poster = await fileUrl(this.store, v.thumb);
-    const a = $("watchDl"); a.href = src; a.download = `${v.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "lesson"}.mp4`;
-    a.onclick = () => this.store.track("download", v.id, this.who());
+    this.setupSave(v, src);
     this.showWatchingAs();
     d.showModal();
     this.store.track("view", v.id, this.who());
