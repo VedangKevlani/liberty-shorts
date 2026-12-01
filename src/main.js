@@ -18,6 +18,7 @@ import { canCreate, isHandheld } from "./device.js";
 import { openStore } from "./store.js";
 import { Shelves, PublishPanel } from "./shelf.js";
 import { Account } from "./account.js";
+import { lessonRecord } from "./lessonfile.js";
 
 // the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
 for (const [id, fn] of Object.entries(EXTRA)) if (!BLOCKS[id]) BLOCKS[id] = fn;
@@ -32,7 +33,7 @@ const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"
 window.__app = { log: logLines, exportMP4, Exporter };   // for the export tests (tests/flip_check.py, tests/export_bench.py)
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
-let store, shelves, publish, account, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id}
+let store, shelves, publish, account, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id, replaces, replacesTitle}
 const handheld = isHandheld();
 const able = canCreate();
 // Videos are made only on the studio page (…/studio), on a computer, by a signed-in teacher (role teacher or super:
@@ -260,10 +261,13 @@ async function make(topic) {
   busy = true; lastVideo = null; lastTopic = topic;
   // a request from the shelf: keep its shelf and subject; it fulfils the request only if the topic wasn't changed
   const ctx = forShelf ? { shelf_id: forShelf.shelf_id, subject_id: forShelf.subject_id,
-    request_id: forShelf.topic.toLowerCase() === topic.toLowerCase() ? forShelf.request_id : null } : {};
+    request_id: forShelf.topic.toLowerCase() === topic.toLowerCase() ? forShelf.request_id : null,
+    replaces: forShelf.replaces || null, replacesTitle: forShelf.replacesTitle || "" } : {};
   publish.reset(ctx);
   // the form's content is now this video's: empty the form for the next one (it comes back if making fails)
   const typed = formSnapshot();
+  // saved with the video (its lesson file), so the teacher can reopen it later ("Edit" on the shelf)
+  const savedForm = { boxes: typed.boxes, terms: typed.terms, maths: typed.maths, hook: typed.hook, how: mode, theme: $("theme").value };
   clearForm();
   renderReadiness();
   document.body.classList.add("has-lesson");
@@ -371,7 +375,11 @@ async function make(topic) {
     log(`video ready ${((performance.now() - t0) / 1000).toFixed(1)} s after pressing the button`);
     $("dl").disabled = false; $("dlLabel").textContent = `Download video · ${(v.blob.size / 1e6).toFixed(1)} MB`;
     $("dlState").textContent = "Your video is ready.";
-    publish.ready(v, lesson);
+    let record = null;
+    try { record = lessonRecord(lesson, { mode, form: savedForm, seconds: v.seconds }); }
+    catch (e) { log("lesson file not made: " + errText(e)); }   // the video goes on the shelf without it
+    window.__app.record = record;
+    publish.ready(v, lesson, record);
     // say so where it can't be missed: a banner at the top of the lesson, and the tab's title
     $("readyBanner").hidden = false;
     $("readyDl").textContent = `Download · ${(v.blob.size / 1e6).toFixed(1)} MB`;
@@ -547,6 +555,23 @@ async function boot() {
     $("forRequest").hidden = false;
     $("forRequest").textContent = "A student asked for this video. When it's ready, add it to the shelf so they can watch it.";
   };
+  // "Edit" on a shelf video (studio, the teacher who made it): its lesson back in the form, to fix and make again.
+  // The new video can take the old one's place when it's added to the shelf.
+  const editThis = (rec, v) => {
+    location.hash = "#/make";
+    startMaker();   // sets the form up now (its saved draft is read first, then replaced below)
+    const f = rec.form || {};
+    const how = document.querySelector(`input[name=how][value="${f.how || "own"}"]`);
+    if (how && !how.checked) { how.checked = true; how.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (f.theme && [...$("theme").options].some((o) => o.value === f.theme)) { $("theme").value = f.theme; $("theme").dispatchEvent(new Event("change")); }
+    const boxes = { ...(f.boxes || {}) };
+    boxes.topic ||= rec.topic;
+    restoreForm({ boxes, terms: f.terms || [], maths: !!f.maths, hook: f.hook || "mistake",
+      forShelf: { topic: boxes.topic, shelf_id: v.shelf_id, subject_id: v.subject_id, request_id: null, replaces: v.id, replacesTitle: v.title },
+      forRequest: `Editing “${v.title}”. Fix what you need, press Make, then add the new video to the shelf in place of the old one.` });
+    openTab("start");
+    window.scrollTo({ top: 0 });
+  };
   account = new Account(store, { studio: STUDIO, handheld, canMake: () => maker() && able.ok, onChange: accountChanged, onMake: makeThis });
   window.__app.account = account;
   await account.load();   // still signed in from before?
@@ -559,7 +584,7 @@ async function boot() {
   const suggest = (name) => (pep.subjects.find((s) => s.name.toLowerCase() === name.toLowerCase())?.topics || []).map((t) => t.title);
   shelves = new Shelves(store, { creator: maker() && able.ok, suggest,
     notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "",
-    onMake: (topic, ctx) => makeThis({ topic, ...ctx }) });
+    onMake: (topic, ctx) => makeThis({ topic, ...ctx }), onEdit: editThis });
   shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null; shelves.isSuper = account.isSuper;
   publish = new PublishPanel(store);
   window.__app.publish = publish;

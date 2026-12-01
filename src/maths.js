@@ -47,6 +47,16 @@ function parseNum(s) {
   return new Q(+s, 1);
 }
 
+/**
+ * A number typed by a child, or null if it isn't one: "3/4", "2 1/4", "2 and 1/4", "9/4", "300", "3,000", "0.5".
+ * Used by the quick check to mark an answer by its value, so 9/4, 2 1/4 and 18/8 are all the same answer.
+ */
+export function readNumber(typed) {
+  const t = String(typed ?? "").trim().replace(/\s*\/\s*/g, "/").replace(/\s+and\s+/i, " ").replace(/\s+/g, " ").replace(/\.$/, "");
+  if (!new RegExp(`^${NUM}$`).test(t)) return null;
+  try { return parseNum(t); } catch { return null; }
+}
+
 function tokenize(expr) {
   const re = new RegExp(String.raw`\s*(${NUM}|${OP})`, "gi");
   const out = [];

@@ -1,0 +1,106 @@
+# Backs up the shelf every Sunday into a private GitHub repository (tools/backup.mjs): every shelf, subject and video,
+# with the video files, thumbnails and lesson files, a restore.sql and a how-to.
+# Only the week's new files are downloaded and committed: git keeps each file once, so the backup grows only by the
+# new videos, and Supabase's download allowance isn't spent on copying the same files every week.
+# Needs two repository secrets, BACKUP_REPO and BACKUP_TOKEN (README, "Weekly backup"); until they're added, the job
+# skips quietly. If a file couldn't be copied, everything else is still saved, then the run fails so GitHub emails the
+# repo owner.
+name: Back up the shelf
+
+on:
+  schedule:
+    - cron: "40 4 * * 0"       # 04:40 UTC every Sunday
+  workflow_dispatch:            # "Run workflow" button, for a backup now
+
+permissions:
+  actions: write                # to switch this workflow back on
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Set up yet?
+        id: ready
+        run: |
+          if [ -n "$BACKUP_REPO" ] && [ -n "$BACKUP_TOKEN" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else
+            echo "::notice::The backup isn't set up yet: add the BACKUP_REPO and BACKUP_TOKEN secrets (README, Weekly backup)."
+            echo "ok=0" >> "$GITHUB_OUTPUT"; fi
+        env:
+          BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == '1'
+        with:
+          sparse-checkout: |
+            public/shelf-config.json
+            tools/backup.mjs
+          sparse-checkout-cone-mode: false
+
+      # last week's backup: files already in it aren't downloaded again
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == '1'
+        with:
+          repository: ${{ secrets.BACKUP_REPO }}
+          token: ${{ secrets.BACKUP_TOKEN }}
+          path: backup
+
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok == '1'
+        with:
+          node-version: 22
+
+      - name: Copy what's new
+        if: steps.ready.outputs.ok == '1'
+        id: copy
+        run: node tools/backup.mjs backup
+
+      - name: Save it
+        if: steps.ready.outputs.ok == '1'
+        working-directory: backup
+        run: |
+          git config user.name "Liberty Shorts backup"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Backup ${{ steps.copy.outputs.day }}: ${{ steps.copy.outputs.summary }}" || { echo "Nothing changed."; exit 0; }
+          git push -q
+          echo "Saved: ${{ steps.copy.outputs.summary }}"
+
+      # GitHub asks for repositories under about 1 GB. The current backup is at most ~1 GB (Supabase's free storage),
+      # but the history keeps removed videos too. Past 1.2 GB the history is cleared: only the current backup is kept.
+      - name: Keep the backup repository small
+        if: steps.ready.outputs.ok == '1'
+        working-directory: backup
+        run: |
+          kb=$(gh api "repos/$BACKUP_REPO" --jq .size)
+          echo "Backup repository: $((kb / 1024)) MB"
+          if [ "$kb" -gt 1200000 ]; then
+            branch=$(git rev-parse --abbrev-ref HEAD)
+            git checkout -q --orphan fresh
+            git add -A
+            git commit -q -m "Backup ${{ steps.copy.outputs.day }}: history cleared to stay under GitHub's size guideline"
+            git push -q -f origin "fresh:$branch"
+            echo "::notice::The backup's history was cleared (it was $((kb / 1024)) MB); the current backup is kept."
+          fi
+        env:
+          BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+          GH_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+
+      - name: Every file copied?
+        if: steps.ready.outputs.ok == '1' && steps.copy.outputs.problems != '0'
+        run: |
+          echo "::error::${{ steps.copy.outputs.problems }} file(s) couldn't be copied. The rest is backed up; the run's summary lists which."
+          exit 1
+
+      # GitHub turns off scheduled workflows after 60 days without commits; this switches it back on each run
+      - name: Stay switched on
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/backup.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

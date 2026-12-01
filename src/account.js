@@ -356,7 +356,8 @@ export class Account {
     root.innerHTML = `<p class="loading">Loading…</p>`;
     let d;
     let mail = null;
-    try { [d, mail] = await Promise.all([this.store.adminOverview(), this.store.adminEmailStatus().catch(() => null)]); this.admin = d; }
+    let usage = null;
+    try { [d, mail, usage] = await Promise.all([this.store.adminOverview(), this.store.adminEmailStatus().catch(() => null), this.store.adminUsage()]); this.admin = d; }
     catch (e) { root.innerHTML = `<p class="loading">${esc(e.message)}</p>`; return; }
     const t = d.totals, pending = d.teachers.filter((x) => x.role === "pending"), unseen = d.alerts.filter((a) => !a.seen).length;
     const tile = (label, value, note = "") => `<div class="tile"><span class="tile-v">${n(value)}</span><span class="tile-l">${label}</span>${note ? `<span class="tile-n">${note}</span>` : ""}</div>`;
@@ -367,6 +368,7 @@ export class Account {
         <p class="shelf-sub">Everything on Liberty Shorts, for the site owner only.</p></div>
         <button type="button" class="btn ghost small" id="adminRefresh">Refresh</button></div>
       ${this.emailHTML(d, mail)}
+      ${this.usageHTML(usage)}
 
       <div class="tiles">
         ${tile("Views", t.views)}${tile("Downloads", t.downloads)}${tile("Requests waiting", t.open_requests, `${n(t.requests)} in all`)}
@@ -394,7 +396,7 @@ export class Account {
         <div class="sec-head"><h2 class="card-title">Alerts ${unseen ? `<span class="badge">${unseen} new</span>` : ""}</h2>
           ${unseen ? `<button type="button" class="btn ghost small" id="alertsSeen">Mark all as read</button>` : ""}</div>
         <ul class="alerts">${d.alerts.length ? d.alerts.slice(0, 20).map((a) => `<li class="${a.seen ? "" : "new"}">
-          <span class="alert-kind k-${esc(a.kind)}">${esc({ account: "Account", help: "Sign-in", shelf: "Shelf", request: "Request" }[a.kind] || a.kind)}</span>
+          <span class="alert-kind k-${esc(a.kind)}">${esc({ account: "Account", help: "Sign-in", shelf: "Shelf", request: "Request", usage: "Free limits" }[a.kind] || a.kind)}</span>
           <div><b>${esc(a.subject)}</b><span class="muted"> · ${ago(a.created_at)}${a.emailed ? " · emailed" : ""}</span>
           <p class="alert-body">${esc(a.body)}</p></div></li>`).join("") : `<li class="muted">No alerts yet.</li>`}</ul>
       </section>
@@ -442,6 +444,26 @@ export class Account {
     };
     if ($("alertsSeen")) $("alertsSeen").onclick = async () => { await this.store.adminSeen().catch(() => {}); this.adminPage(root); this.onChange(); };
     root.onclick = (e) => this.adminAction(e, root);
+  }
+
+  /** Free limits: storage, this month's downloads and the database, as bars against Supabase's free plan. */
+  usageHTML(u) {
+    if (!u) return `<p class="local-note"><b>Free limits aren't watched yet.</b> Run supabase/update-8.sql: it stops uploads before the free storage is full and emails you before downloads or the database reach their limits.</p>`;
+    const mb = (b) => `${n(Math.round(b / 1048576))} MB`;
+    const bar = (label, used, limit, note) => {
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      return `<div class="usage-row ${pct >= 85 ? "high" : pct >= 60 ? "mid" : ""}">
+        <div class="usage-top"><b>${label}</b><span>${mb(used)} of ${mb(limit)} · ${pct}%</span></div>
+        <div class="usage-bar" role="img" aria-label="${label}: ${pct}% of the free limit"><span style="width:${pct}%"></span></div>
+        <p class="muted">${note}</p></div>`;
+    };
+    const left = u.avg_video ? Math.max(0, Math.floor((u.storage_limit - 62914560 - u.storage) / u.avg_video)) : null;
+    return `<section class="card admin-sec usage">
+      <h2 class="card-title">Free limits</h2>
+      ${bar("Storage", u.storage, u.storage_limit, `Videos, thumbnails and lesson files. Uploads stop 60 MB short of the limit${left != null ? `; room for about ${n(left)} more videos` : ""}.`)}
+      ${bar("Downloads this month", u.egress, u.egress_limit, `About ${n(u.views)} views and downloads since ${day(u.month_start)}, counted as if each video were watched in full (Supabase's real figure is lower). You're emailed at 60% and 85%.`)}
+      ${bar("Database", u.db, u.db_limit, "Shelves, videos, requests, accounts and view counts. You're emailed at 80%.")}
+    </section>`;
   }
 
   /** Email alerts: on, or exactly what's missing, and what Resend answered to the last few emails. */

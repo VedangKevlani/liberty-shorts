@@ -1,7 +1,8 @@
 // Shelves: watch the videos that have been made, ask for ones that aren't there yet, and (on computers that can
 // make videos) add subjects, make requested videos and put new videos on a shelf.
 // Works on every device: nothing here touches the graphics chip.
-import { PAGE, fileUrl, cleanQuery } from "./store.js";
+import { PAGE, fileUrl, cleanQuery, lessonOf } from "./store.js";
+import { QuickCheck, checkQuestions, checkResult } from "./check.js";
 import { checkText, cleanLine } from "./safety.js";
 import { isHandheld } from "./device.js";
 
@@ -33,15 +34,17 @@ const TINTS = ["a", "b", "c", "d", "e"];
 
 export class Shelves {
   /** store: from openStore(); creator: may this device make videos; suggest(subjectName) -> topic ideas;
-   *  onMake(topic, {shelf_id, subject_id, request_id}) opens the maker with the topic filled in. */
-  constructor(store, { creator, suggest = () => [], onMake = () => {}, notice = "" }) {
-    Object.assign(this, { store, creator, suggest, onMake, notice });
+   *  onMake(topic, {shelf_id, subject_id, request_id}) opens the maker with the topic filled in.
+   *  onEdit(lessonFile, video) opens the maker with a shelf video's lesson filled back in (studio only). */
+  constructor(store, { creator, suggest = () => [], onMake = () => {}, onEdit = null, notice = "" }) {
+    Object.assign(this, { store, creator, suggest, onMake, onEdit, notice });
     this.cache = { shelves: null };
     this.signedIn = false;   // set by main.js: a signed-in teacher is counted by their account, never asked who they are
     this.userId = null;      // set by main.js: the signed-in account, so its own videos get a Remove button
     this.isSuper = false;    // set by main.js: the site owner may rename any shelf or subject
     $("fWho").innerHTML = whoHTML("f");
     $("whoFields").innerHTML = whoHTML("w");
+    this.check = new QuickCheck($("quickCheck"), { onWatchAgain: () => this.showVideo(), onDone: () => $("watchDlg").close() });
     this.bindDialogs();
   }
 
@@ -239,14 +242,34 @@ export class Shelves {
     li.innerHTML = `<button type="button" class="vid" aria-label="Watch ${esc(v.title)}">
       <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy" crossorigin="anonymous">` : ""}
         <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
-        ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}</span>
+        ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}${this.badgeHTML(v)}</span>
       <span class="vid-title">${esc(v.title)}</span></button>
-      ${this.mayRemove(v) ? `<button type="button" class="vid-remove" aria-label="Remove ${esc(v.title)} from the shelf">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>Remove</button>` : ""}`;
-    li.firstElementChild.onclick = () => this.watch(v);
+      ${this.mayRemove(v) ? `<div class="vid-tools">
+        ${this.creator && this.onEdit && v.lesson ? `<button type="button" class="vid-edit" aria-label="Edit ${esc(v.title)} and make it again">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2zM19.7 7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.5 1.5 2.8 2.8 2-1z"/></svg>Edit</button>` : ""}
+        <button type="button" class="vid-remove" aria-label="Remove ${esc(v.title)} from the shelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>Remove</button></div>` : ""}`;
+    li.firstElementChild.onclick = () => this.watch(v, li);
     const rm = li.querySelector(".vid-remove");
     if (rm) rm.onclick = () => this.remove(v, li, rm);
+    const ed = li.querySelector(".vid-edit");
+    if (ed) ed.onclick = () => this.edit(v, ed);
     return li;
+  }
+
+  /** "★ 2/3" on a card: this device's last quick check for the video (stored nowhere else). */
+  badgeHTML(v) {
+    const r = checkResult(v.id);
+    return r ? `<span class="qc-badge ${r.got === r.of ? "all" : ""}" title="Your last quick check">★ ${r.got}/${r.of}</span>` : "";
+  }
+
+  /** Studio: open a shelf video's lesson in the maker, to fix it and make it again. */
+  async edit(v, btn) {
+    btn.disabled = true;
+    const rec = await lessonOf(this.store, v);
+    btn.disabled = false;
+    if (!rec || !rec.form) { alert("This video's lesson couldn't be opened. Check the internet connection and try again."); return; }
+    this.onEdit(rec, v);
   }
 
   /** Only the teacher who added a video may remove it (the database checks this too). */
@@ -300,18 +323,47 @@ export class Shelves {
   }
 
   /* ------------------------------------------------------------------ watching */
-  async watch(v) {
+  async watch(v, li = null) {
     // the first video on this device: ask which class (once; Skip is remembered until the tab closes)
     if (!this.signedIn && !myClass() && !sessionStorage.getItem("ls-who-skip") && this.store.mode === "shared") await this.askWho();
     const d = $("watchDlg"), src = await fileUrl(this.store, v.file);
     $("watchTitle").textContent = v.title;
     const vid = $("watchVideo");
     vid.src = src; vid.poster = await fileUrl(this.store, v.thumb);
+    this.watching = { v, li, rec: null };
+    this.closeCheck();
+    // the quick check needs the video's lesson file (videos added before it existed have none)
+    lessonOf(this.store, v).then((rec) => {
+      if (!this.watching || this.watching.v !== v) return;
+      this.watching.rec = rec;
+      if ($("quickCheck").hidden) $("watchCheck").hidden = !checkQuestions(rec).length;
+    });
     this.setupSave(v, src);
     this.showWatchingAs();
     d.showModal();
     this.store.track("view", v.id, this.who());
     vid.play().catch(() => {});
+  }
+
+  /** The quick check takes the video's place (when the video ends, or on the Quick check button). */
+  openCheck() {
+    const w = this.watching;
+    if (!w || !w.rec || !this.check.open(w.rec, w.v.id)) return;
+    const vid = $("watchVideo");
+    vid.pause();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (vid.webkitDisplayingFullscreen) try { vid.webkitExitFullscreen(); } catch {}   // iPhone's own video player
+    vid.hidden = true; $("quickCheck").hidden = false; $("watchCheck").hidden = true;
+  }
+  closeCheck() {
+    $("quickCheck").hidden = true; $("quickCheck").innerHTML = ""; $("watchVideo").hidden = false; $("watchCheck").hidden = true;
+  }
+  /** "Watch again": back to the video, from the start. */
+  showVideo() {
+    const vid = $("watchVideo"), w = this.watching;
+    this.closeCheck();
+    $("watchCheck").hidden = !(w && checkQuestions(w.rec).length);
+    vid.currentTime = 0; vid.play().catch(() => {});
   }
 
   /** May the signed-in teacher rename this shelf (or this subject of `shelf`)? The database checks it too. */
@@ -429,7 +481,15 @@ export class Shelves {
   bindDialogs() {
     $("shelfForm").addEventListener("submit", (e) => { e.preventDefault(); this.submitForm(); });
     document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
-    $("watchDlg").addEventListener("close", () => { const v = $("watchVideo"); v.pause(); v.removeAttribute("src"); v.load(); });
+    $("watchDlg").addEventListener("close", () => {
+      const v = $("watchVideo"); v.pause(); v.removeAttribute("src"); v.load();
+      // a quick check just done: its score shows on the card
+      const w = this.watching;
+      if (w && w.li) { const thumb = w.li.querySelector(".thumb"); thumb.querySelector(".qc-badge")?.remove(); thumb.insertAdjacentHTML("beforeend", this.badgeHTML(w.v)); }
+      this.watching = null; this.closeCheck();
+    });
+    $("watchVideo").addEventListener("ended", () => this.openCheck());
+    $("watchCheck").addEventListener("click", () => this.openCheck());
     // click outside a dialog's box closes it
     document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
     $("shelfView").addEventListener("click", async (e) => {
@@ -484,12 +544,18 @@ export class PublishPanel {
     $("pubGo").onclick = () => this.publish();
   }
 
-  /** A new lesson started: remember where it was asked for (if it came from a request). */
-  reset(ctx = {}) { this.ctx = ctx; this.video = null; $("publish").hidden = true; $("pubDone").hidden = true; $("pubForm").hidden = false; $("pubErr").textContent = ""; }
+  /** A new lesson started: remember where it was asked for (if it came from a request), or which shelf video it
+   *  remakes (ctx.replaces and ctx.replacesTitle, from "Edit" on the shelf). */
+  reset(ctx = {}) {
+    this.ctx = ctx; this.video = null; $("publish").hidden = true; $("pubDone").hidden = true; $("pubForm").hidden = false; $("pubErr").textContent = "";
+    $("pubReplaceRow").hidden = !ctx.replaces; $("pubReplace").checked = true;
+    $("pubReplaceText").textContent = ctx.replaces ? `Take the old “${ctx.replacesTitle || "video"}” off the shelf` : "";
+  }
 
-  /** The MP4 is ready: offer to put it on a shelf. lesson = the planned lesson (all its text is safety-checked). */
-  async ready(video, lesson) {
-    this.video = video; this.lesson = lesson;
+  /** The MP4 is ready: offer to put it on a shelf. lesson = the planned lesson (all its text is safety-checked);
+   *  record = the lesson file saved beside it (src/lessonfile.js). */
+  async ready(video, lesson, record = null) {
+    this.video = video; this.lesson = lesson; this.record = record;
     $("pubTitle").value = lesson.outline.title || lesson.topic;
     try {
       const shelves = await this.store.shelves();
@@ -520,8 +586,17 @@ export class PublishPanel {
       const thumb = this.video.thumb || await thumbnail(this.video.blob);
       const shelf_id = $("pubShelf").value, subject_id = $("pubSubject").value;
       await this.store.publish({ shelf_id, subject_id, title, topic: this.lesson.topic, blob: this.video.blob, thumb,
+        lesson: this.record ? { ...this.record, title } : null,
         seconds: this.video.seconds, request_id: this.ctx.shelf_id === shelf_id ? this.ctx.request_id : null },
         (step) => { $("pubGo").textContent = step; });
+      // an edited video replaces the old one (unless the teacher unticked it)
+      let note = "It's on the shelf.";
+      if (this.ctx.replaces && $("pubReplace").checked) {
+        try { await this.store.removeVideo(this.ctx.replaces); note = "It's on the shelf, in place of the old one."; }
+        catch (e) { note = `It's on the shelf. The old one couldn't be taken off (${e.message || "use Remove on the shelf"}).`; }
+        this.ctx.replaces = null;
+      }
+      $("pubDoneText").textContent = note;
       $("pubForm").hidden = true; $("pubDone").hidden = false;
       $("pubLink").href = `#/shelf/${encodeURIComponent(shelf_id)}`;
       $("pubLink").textContent = `See it on the ${$("pubShelf").selectedOptions[0].textContent} shelf`;

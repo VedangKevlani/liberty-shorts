@@ -4,12 +4,14 @@
 //   LocalStore:  IndexedDB in this browser only. Used until shelf-config.json is filled in, so the shelf still works
 //                for one computer (and for testing).
 // Rows: shelves {id, name, description, sort} · subjects {id, shelf_id, name, sort}
-//       videos {id, shelf_id, subject_id, title, topic, file, thumb, seconds, bytes, created_at}
+//       videos {id, shelf_id, subject_id, title, topic, file, thumb, lesson, seconds, bytes, created_at}
+//                lesson: the lesson as text beside the video (src/lessonfile.js), or null for older videos
 //       requests {id, shelf_id, subject_id, topic, class_teacher, status, created_at}: private to
 //                teachers (supabase/accounts.sql). Anyone can send one; only signed-in teachers can read them.
 // Hidden rows (the teacher's "remove" switch in the Supabase table editor) never reach the page.
 
 import { asset } from "./paths.js";
+import { readLesson } from "./lessonfile.js";
 
 export const PAGE = 3;
 
@@ -187,10 +189,13 @@ class SharedStore {
   adminSeen() { return this.rpc("admin_alerts_seen"); }
   adminEmailStatus() { return this.rpc("admin_email_status"); }
   adminTestEmail() { return this.rpc("admin_test_email"); }
+  /** Storage, this month's estimated downloads and database size against the free limits (supabase/update-8.sql);
+   *  also emails the site owner if one is getting close. null before update 8. */
+  adminUsage() { return this.rpc("usage_check").catch(() => null); }
   /** A teacher removes a video they added: the row first (the database checks it's theirs), then its two files. */
   async removeVideo(id) {
     const f = await this.rpc("remove_video", { vid: id });
-    const paths = [f && f.file, f && f.thumb].filter(Boolean);
+    const paths = [f && f.file, f && f.thumb, f && f.lesson].filter(Boolean);
     if (paths.length) {
       await this.fresh();
       // best effort: the video is already off the shelf even if a file stays behind
@@ -206,15 +211,29 @@ class SharedStore {
     if (r.status === 401 || r.status === 403) throw new Error(DENIED);
     if (!r.ok) throw new Error(`The video couldn't be uploaded (${r.status}).`);
   }
-  async publish({ shelf_id, subject_id, title, topic, blob, thumb, seconds, request_id }, onStep = () => {}) {
+  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, seconds, request_id }, onStep = () => {}) {
     const id = uid(), base = `${slug(title)}-${id.slice(0, 8)}`;
+    // the free plan's 1 GB of storage: uploads stop 60 MB short of it (supabase/update-8.sql checks this too)
+    const room = await this.rpc("shelf_room").catch(() => null);   // null: update 8 not run yet
+    if (room && room.used >= room.limit - room.margin) {
+      const mb = (b) => Math.round(b / 1048576);
+      throw new Error(`The shelf's free storage is full (${mb(room.used)} MB of ${mb(room.limit)} MB). Remove a video nobody needs, wait a few hours for its files to go, then add this one. Download it now so it isn't lost.`);
+    }
     onStep("Uploading the video…");
     await this.upload(`videos/${base}.mp4`, blob, "video/mp4");
     if (thumb) await this.upload(`thumbs/${base}.jpg`, thumb, "image/jpeg");
+    // the lesson file is a bonus: if it can't be saved (supabase/update-7.sql not run yet), the video still goes on
+    let lessonPath = null;
+    if (lesson) {
+      try {
+        await this.upload(`lessons/${base}.json`, new Blob([JSON.stringify(lesson)], { type: "application/json" }), "application/json");
+        lessonPath = `lessons/${base}.json`;
+      } catch (e) { console.warn("lesson file not saved (is supabase/update-7.sql run?)", e); }
+    }
     onStep("Putting it on the shelf…");
     const [row] = await this.rest("videos", { method: "POST", prefer: "return=representation", body: {
       id, shelf_id, subject_id, title, topic, file: `videos/${base}.mp4`, thumb: thumb ? `thumbs/${base}.jpg` : null,
-      seconds: Math.round(seconds), bytes: blob.size } });
+      ...(lessonPath ? { lesson: lessonPath } : {}), seconds: Math.round(seconds), bytes: blob.size } });
     if (request_id) await this.rest("rpc/fulfil_request", { method: "POST", body: { rid: request_id, vid: id } }).catch(() => {});
     return row;
   }
@@ -239,7 +258,7 @@ class LocalStore {
     const v = (await this.all("videos")).find((x) => x.id === id);
     if (!v) return;
     await this.tx("videos", "readwrite", (s) => s.delete(id));
-    for (const f of [v.file, v.thumb].filter(Boolean)) await this.tx("files", "readwrite", (s) => s.delete(f));
+    for (const f of [v.file, v.thumb, v.lesson].filter(Boolean)) await this.tx("files", "readwrite", (s) => s.delete(f));
   }
   db() {
     return (this._db ||= new Promise((ok, no) => {
@@ -309,12 +328,14 @@ class LocalStore {
     const r = (await this.all("requests")).find((x) => x.id === id);
     if (r) await this.put("requests", { ...r, status, handled_at: status === "open" ? null : new Date().toISOString() });
   }
-  async publish({ shelf_id, subject_id, title, topic, blob, thumb, seconds, request_id }, onStep = () => {}) {
+  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, seconds, request_id }, onStep = () => {}) {
     const id = uid();
     onStep("Putting it on the shelf…");
     await this.put("files", { id: `v-${id}`, blob });
     if (thumb) await this.put("files", { id: `t-${id}`, blob: thumb });
+    if (lesson) await this.put("files", { id: `l-${id}`, blob: new Blob([JSON.stringify(lesson)], { type: "application/json" }) });
     const row = await this.put("videos", { id, shelf_id, subject_id, title, topic, file: `v-${id}`, thumb: thumb ? `t-${id}` : null,
+      lesson: lesson ? `l-${id}` : null,
       seconds: Math.round(seconds), bytes: blob.size, created_at: new Date().toISOString() });
     if (request_id) {
       const r = (await this.all("requests")).find((x) => x.id === request_id);
@@ -344,4 +365,19 @@ export async function openStore(seed) {
 /** A URL for a stored file (video or thumbnail), whichever store it lives in. */
 export async function fileUrl(store, path) {
   return store.fileUrlAsync ? store.fileUrlAsync(path) : store.fileUrl(path);
+}
+
+/** A video's lesson file (src/lessonfile.js), or null: older videos have none, and a lesson that can't be read
+ *  just means no quick check. Kept once read. */
+const lessons = new Map();
+export function lessonOf(store, v) {
+  if (!v || !v.lesson) return Promise.resolve(null);
+  if (!lessons.has(v.lesson)) {
+    lessons.set(v.lesson, fileUrl(store, v.lesson)
+      .then((url) => fetch(url))
+      .then((r) => (r.ok ? r.json() : null))
+      .then(readLesson)
+      .catch(() => { lessons.delete(v.lesson); return null; }));
+  }
+  return lessons.get(v.lesson);
 }

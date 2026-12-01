@@ -113,6 +113,57 @@ do this. To switch it on:
    (originals of shrunk videos, files left by Remove) are deleted once they are over 6 hours old. Tick "Keep the old
    copies" to skip deleting the originals straight away; the tidy-up then removes them after about 6 hours.
 
+**Lesson files and the quick check (once, after update-6.sql).** Run `supabase/update-7.sql` in the SQL Editor. From
+then on, each video added to a shelf gets a small lesson file beside it (`lessons/<name>.json`, a few KB): the key
+words and meanings, the steps, the closing question and answer, every sentence with its time in the video, and the
+form it was made from. It holds only the lesson's own words, never anything about students. With it:
+
+- **Quick check.** When a shelf video ends (or on its "Quick check" button), up to three questions take the video's
+  place: match the key words to their meanings; for fraction and place value topics a fresh sum worked out exactly by
+  the app (with the worked steps if the answer isn't right), otherwise put the lesson's steps in order; and the
+  lesson's own closing question. No AI runs, so it works on phones. The score is kept only in that browser, as a
+  "★ 2/3" badge on the video's card; nothing is sent anywhere.
+- **Edit.** In the studio, the teacher who made a video sees "Edit" under it. It puts the lesson back in the form to
+  fix and make again; when the new video is added to the shelf, the old one is taken off (unless unticked).
+
+Videos added before update 7 have no lesson file: they play as before, without a quick check or Edit. Until update 7
+is run, videos are still added to shelves, just without the file.
+
+**Staying free (once, after update-7.sql).** Run `supabase/update-8.sql`. Everything here runs on free plans, and
+this keeps it that way:
+
+| Service | Free limit | What keeps it inside |
+|---|---|---|
+| Supabase storage | 1 GB | Uploads stop 60 MB short of it; the studio says so before uploading. Email at 80%. The shrink job makes each video ~60% smaller. |
+| Supabase downloads | 5 GB a month (plus 5 GB from its cache) | Each view is counted, so the month's traffic is estimated (generously). Email at 60% and 85%. Files are cached by browsers for a year. On the free plan nothing is ever charged; at the limit Supabase may slow or pause the shelf until the next month. |
+| Supabase database | 500 MB | Email at 80% (view counts are most of it; the email says how to trim them). |
+| Supabase pausing | after 7 days unused | `keepalive.yml` reads the shelf every 3 days. |
+| Resend email | 100 a day, 3,000 a month | At most 20 alerts an hour and 90 a day. |
+| GitHub Actions | free for public repositories | Keep this repository **public**: the shrink job runs every 30 minutes, which would use up a private repository's free minutes. |
+| GitHub Pages | 1 GB site, 100 GB a month | The site is a few MB; videos come from Supabase. |
+| Backup repository | GitHub asks for under ~1 GB | Only new files are added; past 1.2 GB its history is cleared, keeping the current backup. |
+
+The admin page's "Free limits" bars show storage, this month's downloads and the database. The checks run every 30
+minutes (from the shrink job) and whenever the admin page opens; each warning is emailed once a month.
+
+**Weekly backup (once).** `.github/workflows/backup.yml` backs the shelf up every Sunday into a private GitHub
+repository: every shelf, subject and video, with the video files, thumbnails and lesson files, plus `restore.sql` and
+`HOW-TO-RESTORE.txt` (how to put it all back, into the same Supabase project or a new one). Only the week's new files
+are downloaded and committed, so the backup grows by the new videos only, and Supabase's monthly download allowance
+isn't spent copying the same files again. Earlier weeks stay in the repository's history. It copies only what visitors
+can already see: no accounts, emails, requests, view counts or hidden videos. To switch it on:
+
+1. On GitHub: New repository, named for example `liberty-shorts-backup`, **Private**, with "Add a README" ticked.
+2. Your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
+   token: Repository access "Only select repositories" > the backup repository; Permissions > Contents: Read and
+   write. Copy the token. (When it expires, the backup run fails and GitHub emails you; make a new one.)
+3. In this repository: Settings > Secrets and variables > Actions > New repository secret, twice: `BACKUP_REPO` with
+   `your-github-name/liberty-shorts-backup`, and `BACKUP_TOKEN` with the token.
+4. Actions > Back up the shelf > Run workflow. The first run copies everything; later runs only what's new.
+
+Until the secrets are added, the job skips quietly. If a file can't be copied, the rest is still saved, and the run
+fails so GitHub emails you.
+
 **Renaming.** "Edit shelf" (on a shelf's page) and "Rename" (beside a subject) appear for the site owner, and for the
 teacher who made that shelf or subject.
 

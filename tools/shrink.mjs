@@ -49,13 +49,13 @@ async function tidy() {
   try { used = new Set((await rpc("shelf_files_in_use")).map((r) => r.path)); }
   catch (e) { console.log(`tidy-up skipped: ${e.message.slice(0, 120)}`); return; }
   const old = [];
-  for (const folder of ["videos", "thumbs"]) {
+  for (const folder of ["videos", "thumbs", "lessons"]) {
     const files = await call(`/storage/v1/object/list/${BUCKET}`, { method: "POST", headers: H({ "Content-Type": "application/json" }),
       body: JSON.stringify({ prefix: folder, limit: 1000, offset: 0 }) });
     for (const f of files || []) {
       const path = `${folder}/${f.name}`, age = (Date.now() - new Date(f.created_at || f.updated_at || 0)) / 36e5;
-      // only videos and thumbnails (not the dashboard's ".emptyFolderPlaceholder" or anything else)
-      const ours = /^videos\/[a-z0-9-]+\.mp4$|^thumbs\/[a-z0-9-]+\.jpg$/.test(path);
+      // only videos, thumbnails and lesson files (not the dashboard's ".emptyFolderPlaceholder" or anything else)
+      const ours = /^videos\/[a-z0-9-]+\.mp4$|^thumbs\/[a-z0-9-]+\.jpg$|^lessons\/[a-z0-9-]+\.json$/.test(path);
       if (f.id && ours && !used.has(path) && age > TIDY_AFTER_H) old.push(path);
     }
   }
@@ -88,6 +88,11 @@ async function main() {
   console.log(`${list.length} video(s) to shrink`);
   if (process.env.CHECK_ONLY) {
     await tidy();   // cheap, needs no ffmpeg: runs every time
+    // free limits: emails the site owner (once a month each) when storage, downloads or the database get close
+    try {
+      const u = await rpc("usage_check"), mb = (b) => Math.round(b / 1048576);
+      console.log(`free limits: storage ${mb(u.storage)}/${mb(u.storage_limit)} MB, downloads this month ~${mb(u.egress)}/${mb(u.egress_limit)} MB, database ${mb(u.db)}/${mb(u.db_limit)} MB`);
+    } catch (e) { console.log(`free limits not checked: ${e.message.slice(0, 120)}`); }
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `waiting=${list.length}\n`);
     return;
   }
