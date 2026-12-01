@@ -39,7 +39,12 @@ function probe(file) {
 
 async function main() {
   const { SHELF_ROBOT_EMAIL: email, SHELF_ROBOT_PASSWORD: password } = process.env;
-  if (!email || !password) throw new Error("SHELF_ROBOT_EMAIL and SHELF_ROBOT_PASSWORD are not set (see README, Smaller videos).");
+  if (!email || !password) {
+    // not set up yet: a quiet skip (a failure every 30 minutes would email the owner each time)
+    console.log("::notice::Video shrinking isn't set up yet: add the SHELF_ROBOT_EMAIL and SHELF_ROBOT_PASSWORD secrets (README, Smaller videos).");
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "waiting=0\n");
+    return;
+  }
   const auth = await call("/auth/v1/token?grant_type=password", { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }) });
   token = auth.access_token;
