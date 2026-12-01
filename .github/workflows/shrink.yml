@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       keep_old:
-        description: "Keep the old copies in Storage (don't delete them)"
+        description: "Keep the old copies for about 6 hours (then the tidy-up deletes them)"
         type: boolean
         default: false
 

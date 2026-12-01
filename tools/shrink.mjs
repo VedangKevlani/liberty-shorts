@@ -30,6 +30,38 @@ async function call(path, init = {}) {
 }
 const rpc = (name, body = {}) => call(`/rest/v1/rpc/${name}`, { method: "POST", headers: H({ "Content-Type": "application/json" }), body: JSON.stringify(body) });
 
+/** Delete shelf files, and say which really went: Storage answers with the files it deleted, and quietly skips any
+ *  it isn't allowed to see or delete. */
+async function remove(paths) {
+  if (!paths.length) return 0;
+  const gone = await call(`/storage/v1/object/${BUCKET}`, { method: "DELETE", headers: H({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ prefixes: paths }) }).catch((e) => { console.log(`  couldn't delete (${e.message})`); return []; });
+  const n = Array.isArray(gone) ? gone.length : 0;
+  if (n < paths.length) console.log(`::warning::${paths.length - n} file(s) weren't deleted (is supabase/update-6.sql run?)`);
+  return n;
+}
+
+/** Tidy-up: delete shelf files no video uses (originals of shrunk videos, files left by Remove), once they are over
+ *  6 hours old, so a teacher's upload that is still being saved is never touched. */
+const TIDY_AFTER_H = 6;
+async function tidy() {
+  let used;
+  try { used = new Set((await rpc("shelf_files_in_use")).map((r) => r.path)); }
+  catch (e) { console.log(`tidy-up skipped: ${e.message.slice(0, 120)}`); return; }
+  const old = [];
+  for (const folder of ["videos", "thumbs"]) {
+    const files = await call(`/storage/v1/object/list/${BUCKET}`, { method: "POST", headers: H({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ prefix: folder, limit: 1000, offset: 0 }) });
+    for (const f of files || []) {
+      const path = `${folder}/${f.name}`, age = (Date.now() - new Date(f.created_at || f.updated_at || 0)) / 36e5;
+      if (f.id && !used.has(path) && age > TIDY_AFTER_H) old.push(path);
+    }
+  }
+  if (!old.length) { console.log("tidy-up: nothing to delete"); return; }
+  const n = await remove(old);
+  console.log(`tidy-up: deleted ${n} unused file(s)`);
+}
+
 /** Seconds of video, and whether there is a picture and a sound track. */
 function probe(file) {
   const out = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", file]).toString());
@@ -53,6 +85,7 @@ async function main() {
   const list = await rpc("videos_to_shrink");
   console.log(`${list.length} video(s) to shrink`);
   if (process.env.CHECK_ONLY) {
+    await tidy();   // cheap, needs no ffmpeg: runs every time
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `waiting=${list.length}\n`);
     return;
   }
@@ -82,10 +115,7 @@ async function main() {
       await call(`/storage/v1/object/${BUCKET}/${target}`, { method: "POST", body: readFileSync(out),
         headers: H({ "Content-Type": "video/mp4", "x-upsert": "false", "cache-control": "31536000" }) });
       const old = await rpc("swap_video_file", { vid: v.id, new_file: target, new_bytes: newBytes });
-      if (old && old !== target && !process.env.KEEP_OLD) {
-        await call(`/storage/v1/object/${BUCKET}`, { method: "DELETE", headers: H({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ prefixes: [old] }) }).catch((e) => console.log(`  old copy kept (${e.message})`));
-      }
+      if (old && old !== target && !process.env.KEEP_OLD) await remove([old]);
       saved += oldBytes - newBytes; done++;
       console.log(`${v.file} -> ${target}: ${(oldBytes / 1e6).toFixed(1)} MB -> ${(newBytes / 1e6).toFixed(1)} MB`);
     } catch (e) {

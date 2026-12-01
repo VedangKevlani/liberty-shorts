@@ -101,14 +101,17 @@ before; within half an hour the shelf switches to the smaller file, and the old 
 is uploaded, checked (same length, picture and sound) and in use. The job signs in as a "robot" account that can only
 do this. To switch it on:
 
-1. Run `supabase/update-5.sql` in the SQL Editor (it also lets teachers rename their shelves and subjects).
+1. Run `supabase/update-5.sql`, then `supabase/update-6.sql`, in the SQL Editor (update 5 also lets teachers rename
+   their shelves and subjects; update 6 lets files be deleted, which Storage only allows for files the account can see).
 2. Authentication > Users > Add user > Create new user: an email that isn't anyone's (for example
    `shelf-robot@example.com`), a long random password, "Auto Confirm User" ticked. Then in the SQL Editor:
    `update profiles set role = 'robot', approved_at = now() where email = 'shelf-robot@example.com';`
 3. On GitHub, in the repository: Settings > Secrets and variables > Actions > New repository secret, twice:
    `SHELF_ROBOT_EMAIL` and `SHELF_ROBOT_PASSWORD`, with that email and password.
 4. Actions > Shrink shelf videos > Run workflow. The first run shrinks every video already on the shelf (about a
-   minute each); its log lists each file's old and new size. Tick "Keep the old copies" to keep them in Storage.
+   minute each); its log lists each file's old and new size. Every run also tidies up: shelf files no video uses
+   (originals of shrunk videos, files left by Remove) are deleted once they are over 6 hours old. Tick "Keep the old
+   copies" to skip deleting the originals straight away; the tidy-up then removes them after about 6 hours.
 
 **Renaming.** "Edit shelf" (on a shelf's page) and "Rename" (beside a subject) appear for the site owner, and for the
 teacher who made that shelf or subject.
