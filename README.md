@@ -62,7 +62,11 @@ video. It holds only the lesson's own words, never anything about students. From
   counts per video.
 - **Worksheet.** A printable sheet for the video, made in the browser: match the key words, four fresh sums (maths
   topics) or number the steps, fill the gap in the big idea, the closing question, and "one thing you learned". The
-  second page is the answers, for the teacher.
+  second page is the answers, for the teacher. Teachers can also print it from the PEP topics page.
+
+**A link to one video.** "Copy link" in the player ("Share link" on phones) gives an address (`…/#/watch/<id>`)
+that opens the video's shelf with the video playing, to post to a class chat or Google Classroom. Links from the
+studio point to the main site, so anyone can open them. A removed video's link opens the PEP shelf with a note.
 
 **Grades.** When a teacher adds a video to a shelf, they can give it a grade (a PEP topic's own grade is picked for
 them). The teacher who added a video, or the site owner, can change it with the "Grade…" picker under the video.
@@ -84,9 +88,12 @@ approves or declines it on the admin page. Approved teachers get:
 - **Requests:** videos students have asked for, each with the class teacher the student picked. "Make it" opens the
   studio with the topic filled in; adding the video to the shelf marks the request made.
 - **PEP topics:** every topic in `public/pep.json` (about 70), by subject and grade, each marked "On the shelf",
-  "Asked for" (students have requested it) or "To make", with a progress bar per subject. "Make it" opens the studio
+  "Asked for" (students have requested it) or "To make", with a progress bar per subject. Topics on the shelf have a
+  Worksheet button. "Make it" opens the studio
   with the topic and subject filled in (and fulfils the students' request, if there is one). A video counts for a topic
   when its topic or title shares most of its words with the PEP topic, in the same subject.
+- **How their videos are doing:** under each of their own videos on the shelf (every video, for the site owner),
+  a line only they see: its views, and how many students said it helped or not at the end of the quick check.
 - **Edit:** in the studio, the teacher who made a video sees "Edit" under it. It puts the lesson back in the form to
   fix and make again; when the new video is added, the old one is taken off (unless unticked).
 - **Renaming:** "Edit shelf" (on a shelf's page) and "Rename" (beside a subject), for the site owner and the teacher

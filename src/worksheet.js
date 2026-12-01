@@ -147,11 +147,20 @@ export function worksheetHTML(rec, title = rec.title) {
 </main></body></html>`;
 }
 
-/** Open the worksheet in a new tab (or, if pop-ups are blocked, save it as a file to open and print). */
-export function openWorksheet(rec, video = {}) {
+/** A new tab to put a worksheet in later, opened now: browsers only allow a new tab straight after a click, so a page
+ *  that still has to fetch the lesson opens the tab first (with a "making it" note), then fills it. null if blocked. */
+export function worksheetTab() {
+  const w = window.open("", "_blank");
+  if (w) w.document.write('<p style="font: 18px system-ui, sans-serif; padding: 24px">Making the worksheet…</p>');
+  return w;
+}
+
+/** Open the worksheet in a new tab (or in `win`, from worksheetTab()); if pop-ups are blocked, save it as a file to
+ *  open and print. */
+export function openWorksheet(rec, video = {}, win = null) {
   const title = video.title || rec.title || rec.topic || "Lesson";
   const html = worksheetHTML(rec, title);
-  const w = window.open("", "_blank");
+  const w = win || window.open("", "_blank");
   if (w) { w.document.open(); w.document.write(html); w.document.close(); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));

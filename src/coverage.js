@@ -2,6 +2,9 @@
 // on the PEP shelf matches it), asked for (an open student request matches it) or to make. "Make it" opens the
 // studio with the topic, subject and any matching request filled in. A to-do list for filling the PEP shelf.
 // Matching is by words, not exact titles, so a video called "Adding and subtracting fractions!" still counts.
+// A topic on the shelf has a Worksheet button (src/worksheet.js), from its newest video's lesson file.
+import { lessonOf } from "./store.js";
+import { openWorksheet, worksheetTab } from "./worksheet.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const TINTS = ["a", "b", "c", "d", "e"];
@@ -116,12 +119,29 @@ export class Coverage {
     const what = t.state === "done"
       ? `<span class="pill done">On the shelf</span> <span class="cov-vids">${t.videos.map((x) => `“${esc(x.title)}”`).join(", ")}</span>`
       : t.state === "asked" ? `<span class="pill asked">Asked for${n > 1 ? ` ×${n}` : ""}</span>` : `<span class="pill todo">To make</span>`;
-    const btn = t.state === "done" || !make ? ""
+    const sheet = t.videos.find((x) => x.lesson);
+    const sheetBtn = sheet ? `<button type="button" class="btn ghost small" data-sheet="${esc(sheet.id)}" title="A printable worksheet for “${esc(sheet.title)}”, with answers">Worksheet</button>` : "";
+    const btn = t.state === "done" || !make ? sheetBtn
       : `<button type="button" class="btn ${t.state === "asked" ? "primary" : "ghost"} small" data-make="${esc(t.title)}" data-sub="${esc(s.name)}">${make === "make" ? "Make it" : "Make it in the studio"}</button>`;
     return `<li class="cov-row ${t.state}"><div class="cov-main"><p class="cov-topic">${esc(t.title)}</p><p class="cov-state">${what}</p></div>${btn}</li>`;
   }
 
+  /** The worksheet for a topic's video: the tab opens now (straight after the click), the lesson file fills it. */
+  async sheet(b) {
+    const v = this.subjects.flatMap((s) => s.topics).flatMap((t) => t.videos).find((x) => x.id === b.dataset.sheet);
+    if (!v) return;
+    const win = worksheetTab();
+    b.disabled = true;
+    const rec = await lessonOf(this.store, v);
+    b.disabled = false;
+    if (rec) { openWorksheet(rec, v, win); return; }
+    if (win) win.close();
+    alert("This video's lesson couldn't be opened. Check the internet connection and try again.");
+  }
+
   click(e) {
+    const s0 = e.target.closest("button[data-sheet]");
+    if (s0) { this.sheet(s0); return; }
     const b = e.target.closest("button[data-make]");
     if (!b) return;
     const s = this.subjects.find((x) => x.name === b.dataset.sub), t = s && s.topics.find((x) => x.title === b.dataset.make);

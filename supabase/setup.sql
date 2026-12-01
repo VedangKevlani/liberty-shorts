@@ -350,6 +350,19 @@ end $$;
 revoke execute on function set_video_grade(uuid, int) from public, anon;
 grant execute on function set_video_grade(uuid, int) to authenticated;
 
+/** For the line under a teacher's own videos on the shelf: views and "Did this help?" answers per video. A teacher
+    sees their own videos; the site owner sees every video. */
+create or replace function my_video_stats() returns table (video_id uuid, views bigint, helped bigint, not_helped bigint)
+language sql stable security definer set search_path = public as $$
+  select v.id,
+    (select count(*) from events e where e.video_id = v.id and e.kind = 'view'),
+    (select count(*) from feedback f where f.video_id = v.id and f.helped),
+    (select count(*) from feedback f where f.video_id = v.id and not f.helped)
+  from videos v where is_teacher() and (v.created_by = auth.uid() or is_super());
+$$;
+revoke execute on function my_video_stats() from public, anon;
+grant execute on function my_video_stats() to authenticated;
+
 /** Is a shelf file used by any video (hidden ones too)? */
 create or replace function video_file_in_use(path text) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from videos where file = path or thumb = path or lesson = path);

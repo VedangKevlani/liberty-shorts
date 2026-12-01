@@ -6,6 +6,7 @@ import { QuickCheck, checkQuestions, checkResult } from "./check.js";
 import { ReadAlong } from "./readalong.js";
 import { checkText, cleanLine } from "./safety.js";
 import { isHandheld } from "./device.js";
+import { STUDIO } from "./paths.js";
 import { openWorksheet, hasWorksheet } from "./worksheet.js";
 
 /* ------------------------------------------------------------------ which class (students have no accounts)
@@ -148,7 +149,10 @@ export class Shelves {
       if (!this.view || this.view.shelf !== id) this.view = { shelf: id, q: "", subject: null, sort: "new", grade: null };
       this.shelf = shelf; this.subjects = subjects; this.requests = requests;
       // grade chips only when some video on this shelf has a grade
-      const grades = subjects.length ? await this.store.shelfGrades(id) : [];
+      // and, for a signed-in teacher, the views and "Did this help?" answers of their own videos
+      const [grades, stats] = await Promise.all([subjects.length ? this.store.shelfGrades(id) : [],
+        this.userId ? this.store.myVideoStats() : []]);
+      this.stats = new Map(stats.map((r) => [r.video_id, r]));
       if (this.view.grade && !grades.includes(this.view.grade)) this.view.grade = null;
       root.innerHTML = `
         <nav class="crumbs" aria-label="Breadcrumb"><a href="#/shelves">Shelves</a><span aria-hidden="true">/</span><span>${esc(shelf.name)}</span></nav>
@@ -283,6 +287,7 @@ export class Shelves {
         <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
         ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}${this.badgeHTML(v)}</span>
       <span class="vid-title">${esc(v.title)}${v.grade ? ` <span class="vid-grade">Grade ${v.grade}</span>` : ""}</span></button>
+      ${this.statsHTML(v)}
       ${this.mayRemove(v) || this.mayGrade(v) ? `<div class="vid-tools">
         ${this.mayGrade(v) ? `<label class="vid-grade-pick"><span class="sr">Grade for ${esc(v.title)}</span>
           <select aria-label="Grade for ${esc(v.title)}"><option value="">Grade…</option>${GRADES.map((g) => `<option value="${g}" ${v.grade === g ? "selected" : ""}>Grade ${g}</option>`).join("")}</select></label>` : ""}
@@ -298,6 +303,17 @@ export class Shelves {
     const gr = li.querySelector(".vid-grade-pick select");
     if (gr) gr.onchange = () => this.setGrade(v, li, gr);
     return li;
+  }
+
+  /** Under a teacher's own video (any video, for the site owner): its views, and what students said at the end of the
+   *  quick check. Only they see it. */
+  statsHTML(v) {
+    const r = this.stats && this.stats.get(v.id);
+    if (!r || !this.mayGrade(v)) return "";
+    const n = (x) => Number(x || 0).toLocaleString(), said = +r.helped + +r.not_helped;
+    return `<p class="vid-stats" title="Only you see this">${n(r.views)} ${+r.views === 1 ? "view" : "views"} · ${said
+      ? `<span class="yes">${n(r.helped)} said it helped</span>, <span class="no">${n(r.not_helped)} not really</span>`
+      : "no “Did this help?” answers yet"}</p>`;
   }
 
   /** "★ 2/3" on a card: this device's last quick check for the video (stored nowhere else). */
@@ -379,6 +395,38 @@ export class Shelves {
     };
   }
 
+  /* ------------------------------------------------------------------ a link to one video (#/watch/<id>)
+     Opens the video's shelf with the video playing, so a teacher can post one video to a class chat. */
+  async openVideo(id) {
+    let v = null;
+    try { v = await this.store.video(id); } catch { /* shown below as not found */ }
+    await this.showShelf(v ? v.shelf_id : "pep");
+    if (!v) {
+      $("shelfView").insertAdjacentHTML("afterbegin", `<p class="local-note">That video isn't on the shelf any more. Here's the PEP shelf instead.</p>`);
+      history.replaceState(null, "", "#/shelf/pep");
+      return;
+    }
+    this.watch(v);
+  }
+  /** The address of a video's link: always the main site (never the studio), so anyone can open it. */
+  linkTo(v) { return new URL(`${STUDIO ? "../" : "./"}#/watch/${v.id}`, location.href).href; }
+  setupLink(v) {
+    const b = $("watchLink"), label = $("watchLinkLabel"), url = this.linkTo(v);
+    const phoneShare = isHandheld() && typeof navigator.share === "function";
+    label.textContent = phoneShare ? "Share link" : "Copy link";
+    b.onclick = async () => {
+      try {
+        if (phoneShare) { await navigator.share({ title: v.title, url }); return; }
+        await navigator.clipboard.writeText(url);
+        label.textContent = "Link copied!";
+        setTimeout(() => { label.textContent = "Copy link"; }, 2500);
+      } catch (e) {
+        if (e && e.name === "AbortError") return;   // closed the share sheet
+        prompt("Copy this link to the video:", url);
+      }
+    };
+  }
+
   /* ------------------------------------------------------------------ watching */
   async watch(v, li = null) {
     // the first video on this device: ask which class (once; Skip is remembered until the tab closes)
@@ -400,6 +448,7 @@ export class Shelves {
       $("watchSheet").hidden = !hasWorksheet(rec);
     });
     this.setupSave(v, src);
+    this.setupLink(v);
     this.showWatchingAs();
     d.showModal();
     if (newView(v.id)) this.store.track("view", v.id, this.who());
@@ -549,6 +598,8 @@ export class Shelves {
       // a quick check just done: its score shows on the card
       const w = this.watching;
       if (w && w.li) { const thumb = w.li.querySelector(".thumb"); thumb.querySelector(".qc-badge")?.remove(); thumb.insertAdjacentHTML("beforeend", this.badgeHTML(w.v)); }
+      // a video opened from its link: closing it leaves the address on its shelf (a refresh doesn't reopen it)
+      if (/^#\/watch\//.test(location.hash) && w) history.replaceState(null, "", `#/shelf/${encodeURIComponent(w.v.shelf_id)}`);
       this.watching = null; this.closeCheck(); this.read.clear();
     });
     $("watchVideo").addEventListener("ended", () => this.openCheck());

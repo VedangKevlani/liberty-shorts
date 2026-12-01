@@ -482,13 +482,13 @@ $("dl").addEventListener("click", () => {
 });
 
 /* ------------------------------------------------------------------ pages
-   #/shelves, #/shelf/<id>: everyone · #/make: the studio, signed-in teachers on a computer
+   #/shelves, #/shelf/<id>, #/watch/<video id> (a link to one video): everyone · #/make: the studio, signed-in teachers on a computer
    #/signin, #/signup, #/help: anyone · #/profile: signed in · #/requests, #/pep: teachers · #/admin: the site owner */
 const ACCOUNT_PAGES = ["signin", "signup", "help", "profile", "requests", "pep", "admin"];
 function route() {
   const h = location.hash || "";
-  const m = h.match(/^#\/shelf\/(.+)$/), a = h.match(/^#\/([a-z]+)$/);
-  let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : a && ACCOUNT_PAGES.includes(a[1]) ? a[1] : null;
+  const m = h.match(/^#\/shelf\/(.+)$/), a = h.match(/^#\/([a-z]+)$/), w = h.match(/^#\/watch\/(.+)$/);
+  let page = w ? "watch" : m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : a && ACCOUNT_PAGES.includes(a[1]) ? a[1] : null;
   // the studio on a computer without teacher rights: only the account pages (nothing else loads)
   if (STUDIO && !handheld && !teacher && !["signin", "signup", "help", "profile"].includes(page)) page = account.signedIn ? "profile" : "signin";
   // (the PEP topics page also works on a computer with no shared shelf, where the person at it is the teacher)
@@ -497,18 +497,19 @@ function route() {
   if ((page === "signin" || page === "signup") && account.signedIn) page = "profile";
   if (!page || (page === "make" && !maker())) page = maker() ? "make" : "shelf";
   const acct = ACCOUNT_PAGES.includes(page);
-  $("makeView").hidden = page !== "make"; $("shelfView").hidden = page !== "shelf" && page !== "shelves"; $("accountView").hidden = !acct;
-  const tab = { make: "navMake", shelf: "navShelf", shelves: "navShelf", requests: "navRequests", pep: "navPep", admin: "navAdmin", profile: "navProfile" }[page];
+  $("makeView").hidden = page !== "make"; $("shelfView").hidden = page !== "shelf" && page !== "shelves" && page !== "watch"; $("accountView").hidden = !acct;
+  const tab = { make: "navMake", shelf: "navShelf", shelves: "navShelf", watch: "navShelf", requests: "navRequests", pep: "navPep", admin: "navAdmin", profile: "navProfile" }[page];
   ["navMake", "navShelf", "navRequests", "navPep", "navAdmin", "navProfile"].forEach((id) => $(id).removeAttribute("aria-current"));
   if (tab) $(tab).setAttribute("aria-current", "page");
   $("userMenu").open = false;
-  const title = { make: "Make a video", shelf: "Shelves", shelves: "Shelves", signin: "Teacher sign-in", signup: "Ask for a teacher account",
+  const title = { make: "Make a video", shelf: "Shelves", shelves: "Shelves", watch: "Shelves", signin: "Teacher sign-in", signup: "Ask for a teacher account",
     help: "Trouble signing in", profile: "Profile", requests: "Requests", pep: "PEP topics", admin: "Admin" }[page];
   document.title = `${title}${STUDIO ? " · Studio" : ""} · Liberty Shorts`;
   if (page === "make") { startMaker(); return; }
   if (page === "pep") coverage.show($("accountView"));
   else if (acct) account.show(page);
   else if (page === "shelves") shelves.showList();
+  else if (page === "watch") shelves.openVideo(decodeURIComponent(w[1]));
   else shelves.showShelf(m ? decodeURIComponent(m[1]) : "pep");
   if (h && h !== "#") $("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);

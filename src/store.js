@@ -169,7 +169,16 @@ class SharedStore {
     } catch { return []; }
   }
   /** Every video on a shelf, in short (for the PEP topics page). */
-  shelfVideos(shelfId) { return this.rest(`videos?select=id,title,topic,subject_id,created_at&shelf_id=eq.${encodeURIComponent(shelfId)}&order=created_at.desc&limit=2000`); }
+  shelfVideos(shelfId) { return this.rest(`videos?select=id,title,topic,subject_id,lesson,created_at&shelf_id=eq.${encodeURIComponent(shelfId)}&order=created_at.desc&limit=2000`); }
+  /** One video by its id (a shared link), or null if it isn't on a shelf (removed or hidden). */
+  async video(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const rows = await this.rest(`videos?select=*&id=eq.${id}`);
+    return rows[0] || null;
+  }
+  /** Views and "Did this help?" answers for the signed-in teacher's own videos (every video for the site owner):
+   *  [{video_id, views, helped, not_helped}]. [] for anyone else, or before the database has it. */
+  myVideoStats() { return this.session ? this.rpc("my_video_stats").catch(() => []) : Promise.resolve([]); }
   /** The teacher who added a video (or the site owner) sets its grade; null for none. */
   setVideoGrade(id, grade) { return this.rpc("set_video_grade", { vid: id, new_grade: grade ? +grade : null }); }
   /** "Did this help?" after the quick check: only the video and the answer. Best effort. */
@@ -333,6 +342,8 @@ class LocalStore {
     return [...new Set((await this.all("videos")).filter((v) => v.shelf_id === shelfId && v.grade).map((v) => v.grade))].sort((a, b) => a - b);
   }
   async shelfVideos(shelfId) { await this.db(); return (await this.all("videos")).filter((v) => v.shelf_id === shelfId); }
+  async video(id) { await this.db(); return (await this.all("videos")).find((v) => v.id === id) || null; }
+  async myVideoStats() { return []; }
   async setVideoGrade(id, grade) {
     const v = (await this.all("videos")).find((x) => x.id === id);
     if (v) await this.put("videos", { ...v, grade: grade ? +grade : null });
