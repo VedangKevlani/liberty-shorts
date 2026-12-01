@@ -153,13 +153,21 @@ are downloaded and committed, so the backup grows by the new videos only, and Su
 isn't spent copying the same files again. Earlier weeks stay in the repository's history. It copies only what visitors
 can already see: no accounts, emails, requests, view counts or hidden videos. To switch it on:
 
-1. On GitHub: New repository, named for example `liberty-shorts-backup`, **Private**, with "Add a README" ticked.
-2. Your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new
-   token: Repository access "Only select repositories" > the backup repository; Permissions > Contents: Read and
-   write. Copy the token. (When it expires, the backup run fails and GitHub emails you; make a new one.)
-3. In this repository: Settings > Secrets and variables > Actions > New repository secret, twice: `BACKUP_REPO` with
-   `your-github-name/liberty-shorts-backup`, and `BACKUP_TOKEN` with the token.
-4. Actions > Back up the shelf > Run workflow. The first run copies everything; later runs only what's new.
+1. A **private** repository with a README, for example `liberty-shorts-backup` (already made:
+   VedangKevlani/liberty-shorts-backup).
+2. A deploy key, which lets the job write to that repository and nothing else, and never expires. In a terminal
+   (Git Bash), with the GitHub CLI signed in:
+   ```
+   ssh-keygen -t ed25519 -N "" -C "liberty-shorts backup job" -f backup_key
+   gh repo deploy-key add backup_key.pub -R VedangKevlani/liberty-shorts-backup --allow-write -t "Backup job"
+   gh secret set BACKUP_KEY -R VedangKevlani/liberty-shorts < backup_key
+   gh secret set BACKUP_REPO -R VedangKevlani/liberty-shorts -b "VedangKevlani/liberty-shorts-backup"
+   rm backup_key backup_key.pub
+   ```
+   (Or by hand: the backup repository's Settings > Deploy keys > Add, with "Allow write access" ticked, pasting
+   `backup_key.pub`; then this repository's Settings > Secrets and variables > Actions: `BACKUP_KEY` = the contents of
+   `backup_key`, `BACKUP_REPO` = `VedangKevlani/liberty-shorts-backup`.)
+3. Actions > Back up the shelf > Run workflow. The first run copies everything; later runs only what's new.
 
 Until the secrets are added, the job skips quietly. If a file can't be copied, the rest is still saved, and the run
 fails so GitHub emails you.

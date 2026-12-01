@@ -2,7 +2,7 @@
 # with the video files, thumbnails and lesson files, a restore.sql and a how-to.
 # Only the week's new files are downloaded and committed: git keeps each file once, so the backup grows only by the
 # new videos, and Supabase's download allowance isn't spent on copying the same files every week.
-# Needs two repository secrets, BACKUP_REPO and BACKUP_TOKEN (README, "Weekly backup"); until they're added, the job
+# Needs two repository secrets, BACKUP_REPO and BACKUP_KEY, a deploy key (README, "Weekly backup"); until they're added, the job
 # skips quietly. If a file couldn't be copied, everything else is still saved, then the run fails so GitHub emails the
 # repo owner.
 name: Back up the shelf
@@ -28,12 +28,12 @@ jobs:
       - name: Set up yet?
         id: ready
         run: |
-          if [ -n "$BACKUP_REPO" ] && [ -n "$BACKUP_TOKEN" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else
-            echo "::notice::The backup isn't set up yet: add the BACKUP_REPO and BACKUP_TOKEN secrets (README, Weekly backup)."
+          if [ -n "$BACKUP_REPO" ] && [ -n "$BACKUP_KEY" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else
+            echo "::notice::The backup isn't set up yet: add the BACKUP_REPO and BACKUP_KEY secrets (README, Weekly backup)."
             echo "ok=0" >> "$GITHUB_OUTPUT"; fi
         env:
           BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
-          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
 
       - uses: actions/checkout@v4
         if: steps.ready.outputs.ok == '1'
@@ -43,12 +43,14 @@ jobs:
             tools/backup.mjs
           sparse-checkout-cone-mode: false
 
-      # last week's backup: files already in it aren't downloaded again
+      # last week's backup: files already in it aren't downloaded again. The whole history is fetched, to measure the
+      # repository's size below. The deploy key can write to the backup repository and nothing else, and never expires.
       - uses: actions/checkout@v4
         if: steps.ready.outputs.ok == '1'
         with:
           repository: ${{ secrets.BACKUP_REPO }}
-          token: ${{ secrets.BACKUP_TOKEN }}
+          ssh-key: ${{ secrets.BACKUP_KEY }}
+          fetch-depth: 0
           path: backup
 
       - uses: actions/setup-node@v4
@@ -78,7 +80,8 @@ jobs:
         if: steps.ready.outputs.ok == '1'
         working-directory: backup
         run: |
-          kb=$(gh api "repos/$BACKUP_REPO" --jq .size)
+          git gc -q --auto
+          kb=$(git count-objects -v | awk '/^size-pack:/ {p=$2} /^size:/ {l=$2} END {print p + l}')
           echo "Backup repository: $((kb / 1024)) MB"
           if [ "$kb" -gt 1200000 ]; then
             branch=$(git rev-parse --abbrev-ref HEAD)
@@ -88,9 +91,6 @@ jobs:
             git push -q -f origin "fresh:$branch"
             echo "::notice::The backup's history was cleared (it was $((kb / 1024)) MB); the current backup is kept."
           fi
-        env:
-          BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
-          GH_TOKEN: ${{ secrets.BACKUP_TOKEN }}
 
       - name: Every file copied?
         if: steps.ready.outputs.ok == '1' && steps.copy.outputs.problems != '0'
