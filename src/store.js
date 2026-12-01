@@ -4,10 +4,11 @@
 //   LocalStore:  IndexedDB in this browser only. Used until shelf-config.json is filled in, so the shelf still works
 //                for one computer (and for testing).
 // Rows: shelves {id, name, description, sort} · subjects {id, shelf_id, name, sort}
-//       videos {id, shelf_id, subject_id, title, topic, file, thumb, lesson, seconds, bytes, created_at}
+//       videos {id, shelf_id, subject_id, title, topic, file, thumb, lesson, grade, seconds, bytes, created_at}
 //                lesson: the lesson as text beside the video (src/lessonfile.js), or null for older videos
+//                grade: the school grade it's for (the shelf's grade filter), or null
 //       requests {id, shelf_id, subject_id, topic, class_teacher, status, created_at}: private to
-//                teachers (supabase/accounts.sql). Anyone can send one; only signed-in teachers can read them.
+//                teachers (supabase/setup.sql). Anyone can send one; only signed-in teachers can read them.
 // Hidden rows (the teacher's "remove" switch in the Supabase table editor) never reach the page.
 
 import { asset } from "./paths.js";
@@ -27,6 +28,7 @@ const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLow
 /* ================================================================== shared (Supabase) */
 const SESSION = "ls-teacher-session";
 const DENIED = "Only teachers who are signed in can do this. Sign in again.";
+const UPDATE = "The site owner should run supabase/setup.sql again in the Supabase SQL Editor.";
 
 class SharedStore {
   constructor({ supabaseUrl, supabaseAnonKey, bucket = "shelf" }) {
@@ -51,10 +53,12 @@ class SharedStore {
     if (!r.ok) {
       // a message from the database's own checks (raise exception '...') is written for people: show it
       const j = await r.json().catch(() => ({}));
-      if (j && j.code === "P0001" && j.message) throw new Error(j.message);
-      // a database function the page needs isn't there: a supabase/update-*.sql file hasn't been run yet
-      if (j && j.code === "PGRST202") throw new Error(`The database needs an update for this (${path.replace(/^rpc\//, "")} is missing). The site owner should run the newest supabase/update-…sql file in the Supabase SQL Editor.`);
-      throw new Error(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
+      const fail = (m) => Object.assign(new Error(m), { code: j && j.code });
+      if (j && j.code === "P0001" && j.message) throw fail(j.message);
+      // a database function or column the page needs isn't there: the newest supabase/setup.sql hasn't been run yet
+      if (j && j.code === "PGRST202") throw fail(`The database needs an update for this (${path.replace(/^rpc\//, "")} is missing). ${UPDATE}`);
+      if (j && (j.code === "PGRST204" || j.code === "42703")) throw fail(`The database needs an update for this (a column is missing). ${UPDATE}`);
+      throw fail(`The shelf didn't answer (${r.status}). Check the internet connection and try again.`);
     }
     const t = await r.text();
     return t ? JSON.parse(t) : null;
@@ -62,8 +66,7 @@ class SharedStore {
   rpc(name, body = {}) { return this.rest(`rpc/${name}`, { method: "POST", body }); }
 
   /* ---------------------------------------------------------------- teacher sign-in (Supabase Auth)
-     Email and password. The site owner makes each teacher's account in the Supabase dashboard and adds the email to
-     the teachers list (supabase/lock.sql); nobody can sign themselves up into the list. */
+     Email and password. Teachers ask for an account on the site; the site owner approves it (supabase/setup.sql). */
   loadSession() { try { this.session = JSON.parse(localStorage.getItem(SESSION) || "null"); } catch { this.session = null; } }
   saveSession(s) { this.session = s; try { s ? localStorage.setItem(SESSION, JSON.stringify(s)) : localStorage.removeItem(SESSION); } catch {} }
   get email() { return (this.session && this.session.email) || ""; }
@@ -92,7 +95,7 @@ class SharedStore {
     this.keep(j);
     return this.me(true);
   }
-  /** The signed-in account (cached), or null. Before accounts.sql has run, the old teachers list decides. */
+  /** The signed-in account (cached), or null. */
   async me(force) {
     if (!this.session) return (this.profile = null);
     if (this.profile && !force) return this.profile;
@@ -151,12 +154,26 @@ class SharedStore {
     const [row] = await this.rest("subjects", { method: "POST", body: { shelf_id: shelfId, name }, prefer: "return=representation" });
     return row;
   }
-  async videos(subjectId, offset = 0, { q = "", sort = "new" } = {}) {
+  async videos(subjectId, offset = 0, { q = "", sort = "new", grade = null } = {}) {
     const term = cleanQuery(q);
     const find = term ? `&or=(title.ilike.${encodeURIComponent(`*${term}*`)},topic.ilike.${encodeURIComponent(`*${term}*`)})` : "";
-    const rows = await this.rest(`videos?select=*&subject_id=eq.${subjectId}${find}&order=${ORDER[sort] || ORDER.new}&limit=${PAGE + 1}&offset=${offset}`);
+    const g = grade ? `&grade=eq.${+grade}` : "";
+    const rows = await this.rest(`videos?select=*&subject_id=eq.${subjectId}${find}${g}&order=${ORDER[sort] || ORDER.new}&limit=${PAGE + 1}&offset=${offset}`);
     return { items: rows.slice(0, PAGE), more: rows.length > PAGE };
   }
+  /** The grades a shelf has videos for, lowest first ([] if none have a grade, or before the grade column exists). */
+  async shelfGrades(shelfId) {
+    try {
+      const rows = await this.rest(`videos?select=grade&shelf_id=eq.${encodeURIComponent(shelfId)}&grade=not.is.null&limit=2000`);
+      return [...new Set(rows.map((r) => r.grade))].sort((a, b) => a - b);
+    } catch { return []; }
+  }
+  /** Every video on a shelf, in short (for the PEP topics page). */
+  shelfVideos(shelfId) { return this.rest(`videos?select=id,title,topic,subject_id,created_at&shelf_id=eq.${encodeURIComponent(shelfId)}&order=created_at.desc&limit=2000`); }
+  /** The teacher who added a video (or the site owner) sets its grade; null for none. */
+  setVideoGrade(id, grade) { return this.rpc("set_video_grade", { vid: id, new_grade: grade ? +grade : null }); }
+  /** "Did this help?" after the quick check: only the video and the answer. Best effort. */
+  feedback(video_id, helped) { return this.rest("feedback", { method: "POST", body: { video_id, helped: !!helped }, prefer: "return=minimal" }).catch(() => {}); }
   /** Ask for a video. Anyone can; the row can't be read back (only teachers read requests). */
   async createRequest({ shelf_id, subject_id, topic, class_teacher, class_teacher_id }) {
     const row = { id: uid(), shelf_id, subject_id, topic, class_teacher, class_teacher_id: class_teacher_id || null };
@@ -189,8 +206,8 @@ class SharedStore {
   adminSeen() { return this.rpc("admin_alerts_seen"); }
   adminEmailStatus() { return this.rpc("admin_email_status"); }
   adminTestEmail() { return this.rpc("admin_test_email"); }
-  /** Storage, this month's estimated downloads and database size against the free limits (supabase/update-8.sql);
-   *  also emails the site owner if one is getting close. null before update 8. */
+  /** Storage, this month's estimated downloads and database size against the free limits (supabase/setup.sql);
+   *  also emails the site owner if one is getting close. null if the database doesn't have it yet. */
   adminUsage() { return this.rpc("usage_check").catch(() => null); }
   /** A teacher removes a video they added: the row first (the database checks it's theirs), then its two files. */
   async removeVideo(id) {
@@ -211,10 +228,10 @@ class SharedStore {
     if (r.status === 401 || r.status === 403) throw new Error(DENIED);
     if (!r.ok) throw new Error(`The video couldn't be uploaded (${r.status}).`);
   }
-  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, seconds, request_id }, onStep = () => {}) {
+  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, grade, seconds, request_id }, onStep = () => {}) {
     const id = uid(), base = `${slug(title)}-${id.slice(0, 8)}`;
-    // the free plan's 1 GB of storage: uploads stop 60 MB short of it (supabase/update-8.sql checks this too)
-    const room = await this.rpc("shelf_room").catch(() => null);   // null: update 8 not run yet
+    // the free plan's 1 GB of storage: uploads stop 60 MB short of it (supabase/setup.sql checks this too)
+    const room = await this.rpc("shelf_room").catch(() => null);   // null: the database doesn't have the check yet
     if (room && room.used >= room.limit - room.margin) {
       const mb = (b) => Math.round(b / 1048576);
       throw new Error(`The shelf's free storage is full (${mb(room.used)} MB of ${mb(room.limit)} MB). Remove a video nobody needs, wait a few hours for its files to go, then add this one. Download it now so it isn't lost.`);
@@ -222,18 +239,25 @@ class SharedStore {
     onStep("Uploading the video…");
     await this.upload(`videos/${base}.mp4`, blob, "video/mp4");
     if (thumb) await this.upload(`thumbs/${base}.jpg`, thumb, "image/jpeg");
-    // the lesson file is a bonus: if it can't be saved (supabase/update-7.sql not run yet), the video still goes on
+    // the lesson file is a bonus: if it can't be saved, the video still goes on
     let lessonPath = null;
     if (lesson) {
       try {
         await this.upload(`lessons/${base}.json`, new Blob([JSON.stringify(lesson)], { type: "application/json" }), "application/json");
         lessonPath = `lessons/${base}.json`;
-      } catch (e) { console.warn("lesson file not saved (is supabase/update-7.sql run?)", e); }
+      } catch (e) { console.warn("lesson file not saved", e); }
     }
     onStep("Putting it on the shelf…");
-    const [row] = await this.rest("videos", { method: "POST", prefer: "return=representation", body: {
-      id, shelf_id, subject_id, title, topic, file: `videos/${base}.mp4`, thumb: thumb ? `thumbs/${base}.jpg` : null,
-      ...(lessonPath ? { lesson: lessonPath } : {}), seconds: Math.round(seconds), bytes: blob.size } });
+    const body = { id, shelf_id, subject_id, title, topic, file: `videos/${base}.mp4`, thumb: thumb ? `thumbs/${base}.jpg` : null,
+      ...(lessonPath ? { lesson: lessonPath } : {}), ...(grade ? { grade: +grade } : {}), seconds: Math.round(seconds), bytes: blob.size };
+    let row;
+    try { [row] = await this.rest("videos", { method: "POST", prefer: "return=representation", body }); }
+    catch (e) {
+      // the files are uploaded: a database without the grade column yet must not lose the video
+      if (!body.grade || (e.code !== "PGRST204" && e.code !== "42703")) throw e;
+      delete body.grade;
+      [row] = await this.rest("videos", { method: "POST", prefer: "return=representation", body });
+    }
     if (request_id) await this.rest("rpc/fulfil_request", { method: "POST", body: { rid: request_id, vid: id } }).catch(() => {});
     return row;
   }
@@ -254,6 +278,7 @@ class LocalStore {
   async help() { throw new Error("This needs the shared shelf (shelf-config.json)."); }
   async classTeachers() { return []; }
   track() {}
+  feedback() {}
   async removeVideo(id) {
     const v = (await this.all("videos")).find((x) => x.id === id);
     if (!v) return;
@@ -303,12 +328,21 @@ class LocalStore {
     if ((await this.subjects(shelf_id)).some((s) => same(s.name, name))) throw new Error("That subject is already on this shelf.");
     return this.put("subjects", { id: uid(), shelf_id, name, sort: 100, created_at: new Date().toISOString() });
   }
-  async videos(subjectId, offset = 0, { q = "", sort = "new" } = {}) {
+  async shelfGrades(shelfId) {
+    await this.db();
+    return [...new Set((await this.all("videos")).filter((v) => v.shelf_id === shelfId && v.grade).map((v) => v.grade))].sort((a, b) => a - b);
+  }
+  async shelfVideos(shelfId) { await this.db(); return (await this.all("videos")).filter((v) => v.shelf_id === shelfId); }
+  async setVideoGrade(id, grade) {
+    const v = (await this.all("videos")).find((x) => x.id === id);
+    if (v) await this.put("videos", { ...v, grade: grade ? +grade : null });
+  }
+  async videos(subjectId, offset = 0, { q = "", sort = "new", grade = null } = {}) {
     await this.db();
     const term = cleanQuery(q).toLowerCase();
     const by = { new: (a, b) => b.created_at.localeCompare(a.created_at), old: (a, b) => a.created_at.localeCompare(b.created_at),
       az: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }) }[sort] || ((a, b) => b.created_at.localeCompare(a.created_at));
-    const rows = (await this.all("videos")).filter((v) => v.subject_id === subjectId &&
+    const rows = (await this.all("videos")).filter((v) => v.subject_id === subjectId && (!grade || v.grade === +grade) &&
       (!term || `${v.title} ${v.topic || ""}`.toLowerCase().includes(term))).sort(by);
     return { items: rows.slice(offset, offset + PAGE), more: rows.length > offset + PAGE };
   }
@@ -328,14 +362,14 @@ class LocalStore {
     const r = (await this.all("requests")).find((x) => x.id === id);
     if (r) await this.put("requests", { ...r, status, handled_at: status === "open" ? null : new Date().toISOString() });
   }
-  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, seconds, request_id }, onStep = () => {}) {
+  async publish({ shelf_id, subject_id, title, topic, blob, thumb, lesson, grade, seconds, request_id }, onStep = () => {}) {
     const id = uid();
     onStep("Putting it on the shelf…");
     await this.put("files", { id: `v-${id}`, blob });
     if (thumb) await this.put("files", { id: `t-${id}`, blob: thumb });
     if (lesson) await this.put("files", { id: `l-${id}`, blob: new Blob([JSON.stringify(lesson)], { type: "application/json" }) });
     const row = await this.put("videos", { id, shelf_id, subject_id, title, topic, file: `v-${id}`, thumb: thumb ? `t-${id}` : null,
-      lesson: lesson ? `l-${id}` : null,
+      lesson: lesson ? `l-${id}` : null, grade: grade ? +grade : null,
       seconds: Math.round(seconds), bytes: blob.size, created_at: new Date().toISOString() });
     if (request_id) {
       const r = (await this.all("requests")).find((x) => x.id === request_id);

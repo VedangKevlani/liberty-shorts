@@ -57,7 +57,7 @@ async function copy(path) {
  *  left alone. A subject that already exists under the same name on the same shelf (a new project's PEP subjects,
  *  made by setup.sql with new ids) is used as it is, and its videos are moved onto it. A maker is kept if that
  *  account exists in the project; otherwise it becomes the site owner (who can then remove the video), as
- *  update-3.sql does for old videos. */
+ *  supabase/setup.sql does for old videos. */
 function restoreSQL(data) {
   const json = JSON.stringify({ shelves: data.shelves, subjects: data.subjects, videos: data.videos });
   let tag = "backup";
@@ -66,7 +66,7 @@ function restoreSQL(data) {
            else to_jsonb((select id from profiles where role = 'super' order by created_at limit 1)) end`;
   return `-- Liberty Shorts: put the shelf back from the backup taken ${data.taken_at}.
 -- ${data.shelves.length} shelves, ${data.subjects.length} subjects, ${data.videos.length} videos.
--- First: every supabase/*.sql file has been run on the project (setup, lock, accounts, update-2 onwards), and the
+-- First: supabase/setup.sql has been run on the project, and the
 -- videos/, thumbs/ and lessons/ folders from this backup are uploaded into the "shelf" storage bucket.
 -- Then: SQL Editor > New query > paste all of this > Run. Safe to run again: rows already there are left alone.
 
@@ -117,7 +117,7 @@ Not here (on purpose): teacher accounts, requests, view counts and hidden videos
 again after a restore, and the site owner approves them.
 
 To restore into a Supabase project (the same one, or a new one if the old one was lost):
-  1. New project only: run every file in supabase/ in the SQL Editor, in the README's order, and make your own
+  1. New project only: run supabase/setup.sql in the SQL Editor, and make your own
      owner account again (README, "Accounts"). Put the new project's URL and key in public/shelf-config.json.
   2. Storage > shelf: upload the videos, thumbs and lessons folders (drag each folder in). Files already there can
      be skipped.

@@ -37,7 +37,7 @@ async function remove(paths) {
   const gone = await call(`/storage/v1/object/${BUCKET}`, { method: "DELETE", headers: H({ "Content-Type": "application/json" }),
     body: JSON.stringify({ prefixes: paths }) }).catch((e) => { console.log(`  couldn't delete (${e.message})`); return []; });
   const n = Array.isArray(gone) ? gone.length : 0;
-  if (n < paths.length) console.log(`::warning::${paths.length - n} file(s) weren't deleted (is supabase/update-6.sql run?)`);
+  if (n < paths.length) console.log(`::warning::${paths.length - n} file(s) weren't deleted (is the newest supabase/setup.sql run?)`);
   return n;
 }
 

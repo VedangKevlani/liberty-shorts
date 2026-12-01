@@ -18,6 +18,7 @@ import { canCreate, isHandheld } from "./device.js";
 import { openStore } from "./store.js";
 import { Shelves, PublishPanel } from "./shelf.js";
 import { Account } from "./account.js";
+import { Coverage } from "./coverage.js";
 import { lessonRecord } from "./lessonfile.js";
 
 // the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
@@ -33,7 +34,7 @@ const log = (m) => { logLines.push(m); $("log").textContent = logLines.join("\n"
 window.__app = { log: logLines, exportMP4, Exporter };   // for the export tests (tests/flip_check.py, tests/export_bench.py)
 
 let planner, voice, player, busy = false, lastVideo = null, lastTopic = "";
-let store, shelves, publish, account, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id, replaces, replacesTitle}
+let store, shelves, publish, account, coverage, pep = { subjects: [] }, forShelf = null;   // forShelf: {topic, shelf_id, subject_id, request_id, replaces, replacesTitle, grade}
 const handheld = isHandheld();
 const able = canCreate();
 // Videos are made only on the studio page (…/studio), on a computer, by a signed-in teacher (role teacher or super:
@@ -262,7 +263,7 @@ async function make(topic) {
   // a request from the shelf: keep its shelf and subject; it fulfils the request only if the topic wasn't changed
   const ctx = forShelf ? { shelf_id: forShelf.shelf_id, subject_id: forShelf.subject_id,
     request_id: forShelf.topic.toLowerCase() === topic.toLowerCase() ? forShelf.request_id : null,
-    replaces: forShelf.replaces || null, replacesTitle: forShelf.replacesTitle || "" } : {};
+    replaces: forShelf.replaces || null, replacesTitle: forShelf.replacesTitle || "", grade: forShelf.grade || null } : {};
   publish.reset(ctx);
   // the form's content is now this video's: empty the form for the next one (it comes back if making fails)
   const typed = formSnapshot();
@@ -482,29 +483,31 @@ $("dl").addEventListener("click", () => {
 
 /* ------------------------------------------------------------------ pages
    #/shelves, #/shelf/<id>: everyone · #/make: the studio, signed-in teachers on a computer
-   #/signin, #/signup, #/help: anyone · #/profile: signed in · #/requests: teachers · #/admin: the site owner */
-const ACCOUNT_PAGES = ["signin", "signup", "help", "profile", "requests", "admin"];
+   #/signin, #/signup, #/help: anyone · #/profile: signed in · #/requests, #/pep: teachers · #/admin: the site owner */
+const ACCOUNT_PAGES = ["signin", "signup", "help", "profile", "requests", "pep", "admin"];
 function route() {
   const h = location.hash || "";
   const m = h.match(/^#\/shelf\/(.+)$/), a = h.match(/^#\/([a-z]+)$/);
   let page = m ? "shelf" : h === "#/shelves" ? "shelves" : h === "#/make" ? "make" : a && ACCOUNT_PAGES.includes(a[1]) ? a[1] : null;
   // the studio on a computer without teacher rights: only the account pages (nothing else loads)
   if (STUDIO && !handheld && !teacher && !["signin", "signup", "help", "profile"].includes(page)) page = account.signedIn ? "profile" : "signin";
-  if (["profile", "requests", "admin"].includes(page) && !account.signedIn) page = "signin";
-  if ((page === "requests" && !account.isTeacher) || (page === "admin" && !account.isSuper)) page = "profile";
+  // (the PEP topics page also works on a computer with no shared shelf, where the person at it is the teacher)
+  if ((["profile", "requests", "admin"].includes(page) || (page === "pep" && store.mode === "shared")) && !account.signedIn) page = "signin";
+  if (((page === "requests" || page === "pep") && !account.isTeacher) || (page === "admin" && !account.isSuper)) page = "profile";
   if ((page === "signin" || page === "signup") && account.signedIn) page = "profile";
   if (!page || (page === "make" && !maker())) page = maker() ? "make" : "shelf";
   const acct = ACCOUNT_PAGES.includes(page);
   $("makeView").hidden = page !== "make"; $("shelfView").hidden = page !== "shelf" && page !== "shelves"; $("accountView").hidden = !acct;
-  const tab = { make: "navMake", shelf: "navShelf", shelves: "navShelf", requests: "navRequests", admin: "navAdmin", profile: "navProfile" }[page];
-  ["navMake", "navShelf", "navRequests", "navAdmin", "navProfile"].forEach((id) => $(id).removeAttribute("aria-current"));
+  const tab = { make: "navMake", shelf: "navShelf", shelves: "navShelf", requests: "navRequests", pep: "navPep", admin: "navAdmin", profile: "navProfile" }[page];
+  ["navMake", "navShelf", "navRequests", "navPep", "navAdmin", "navProfile"].forEach((id) => $(id).removeAttribute("aria-current"));
   if (tab) $(tab).setAttribute("aria-current", "page");
   $("userMenu").open = false;
   const title = { make: "Make a video", shelf: "Shelves", shelves: "Shelves", signin: "Teacher sign-in", signup: "Ask for a teacher account",
-    help: "Trouble signing in", profile: "Profile", requests: "Requests", admin: "Admin" }[page];
+    help: "Trouble signing in", profile: "Profile", requests: "Requests", pep: "PEP topics", admin: "Admin" }[page];
   document.title = `${title}${STUDIO ? " · Studio" : ""} · Liberty Shorts`;
   if (page === "make") { startMaker(); return; }
-  if (acct) account.show(page);
+  if (page === "pep") coverage.show($("accountView"));
+  else if (acct) account.show(page);
   else if (page === "shelves") shelves.showList();
   else shelves.showShelf(m ? decodeURIComponent(m[1]) : "pep");
   if (h && h !== "#") $("main").focus({ preventScroll: true });
@@ -519,6 +522,7 @@ function showNav() {
   if (!STUDIO) $("navMake").href = "studio/#/make";
   $("navShelf").hidden = STUDIO && !handheld && !teacher;
   $("navRequests").hidden = !account.isTeacher || store.mode !== "shared";
+  $("navPep").hidden = !account.isTeacher;
   $("navAdmin").hidden = !account.isSuper;
   $("userMenu").hidden = !on;
   $("footSignin").hidden = on;
@@ -547,13 +551,17 @@ async function boot() {
   store = await openStore(seed);
   window.__app.store = store;
   log(`page: ${STUDIO ? "studio" : "shelves"}; device: ${handheld ? "phone or tablet (shelves only)" : able.ok ? "computer (can make videos)" : "computer (can't make videos: " + able.why + ")"}; shelf: ${store.mode}`);
-  // a request picked on the main page's Requests list, to make here in the studio
+  // a request picked on the Requests list (r.id), or a topic from the PEP topics list (r.request_id if students asked
+  // for it too), to make here in the studio
   const makeThis = (r) => {
-    forShelf = { topic: r.topic, shelf_id: r.shelf_id, subject_id: r.subject_id, request_id: r.request_id || r.id };
+    const request_id = r.request_id || r.id || null;
+    forShelf = { topic: r.topic, shelf_id: r.shelf_id, subject_id: r.subject_id, request_id };
     location.hash = "#/make";
     $("topic").value = r.topic;
+    $("topic").dispatchEvent(new Event("input"));   // offers the checked maths example if the topic has one
     $("forRequest").hidden = false;
-    $("forRequest").textContent = "A student asked for this video. When it's ready, add it to the shelf so they can watch it.";
+    $("forRequest").textContent = request_id ? "A student asked for this video. When it's ready, add it to the shelf so they can watch it."
+      : "A PEP topic with no video yet. When it's ready, add it to the PEP shelf.";
   };
   // "Edit" on a shelf video (studio, the teacher who made it): its lesson back in the form, to fix and make again.
   // The new video can take the old one's place when it's added to the shelf.
@@ -567,7 +575,7 @@ async function boot() {
     const boxes = { ...(f.boxes || {}) };
     boxes.topic ||= rec.topic;
     restoreForm({ boxes, terms: f.terms || [], maths: !!f.maths, hook: f.hook || "mistake",
-      forShelf: { topic: boxes.topic, shelf_id: v.shelf_id, subject_id: v.subject_id, request_id: null, replaces: v.id, replacesTitle: v.title },
+      forShelf: { topic: boxes.topic, shelf_id: v.shelf_id, subject_id: v.subject_id, request_id: null, replaces: v.id, replacesTitle: v.title, grade: v.grade || null },
       forRequest: `Editing “${v.title}”. Fix what you need, press Make, then add the new video to the shelf in place of the old one.` });
     openTab("start");
     window.scrollTo({ top: 0 });
@@ -586,7 +594,14 @@ async function boot() {
     notice: STUDIO && handheld ? "This is the studio, but videos are made on laptops and desktop computers. On this device you can watch the shelves and ask for videos." : "",
     onMake: (topic, ctx) => makeThis({ topic, ...ctx }), onEdit: editThis });
   shelves.signedIn = account.signedIn; shelves.userId = account.signedIn ? account.profile.id : null; shelves.isSuper = account.isSuper;
-  publish = new PublishPanel(store);
+  // a PEP topic's grade, for the grade picker when a video is added to a shelf
+  const gradeFor = (topic) => {
+    const t = String(topic || "").trim().toLowerCase();
+    for (const s of pep.subjects) for (const x of s.topics || []) if (x.title.toLowerCase() === t) return x.grade;
+    return null;
+  };
+  publish = new PublishPanel(store, { gradeFor });
+  coverage = new Coverage(store, { pep, studio: STUDIO, handheld, canMake: () => maker() && able.ok, onMake: makeThis });
   window.__app.publish = publish;
   showNav();
   const pending = sessionStorage.getItem("ls-make-request");

@@ -1,5 +1,5 @@
 // Accounts: sign in, ask for a teacher account, "trouble signing in?", Profile, the teachers' Requests page and the
-// site owner's admin page. Students never have accounts. The database rules are in supabase/accounts.sql; this file
+// site owner's admin page. Students never have accounts. The database rules are in supabase/setup.sql; this file
 // only draws pages and calls the store.
 //
 // Roles: pending (asked for an account, waiting for approval: can do nothing extra), teacher, super (the site owner),
@@ -27,6 +27,7 @@ const TEACHER_CAN = [
   "See and manage video requests from students (the Requests page)",
   "Make videos in the studio, on a laptop or desktop computer",
   "Put videos on shelves, add subjects and make new shelves",
+  "See which PEP topics still need a video (the PEP topics page)",
 ];
 const PERMS = {
   pending: ["Watch videos and ask for them, like everyone", "Nothing else yet: the site owner has to approve your account first"],
@@ -371,7 +372,7 @@ export class Account {
       ${this.usageHTML(usage)}
 
       <div class="tiles">
-        ${tile("Views", t.views)}${tile("Downloads", t.downloads)}${tile("Requests waiting", t.open_requests, `${n(t.requests)} in all`)}
+        ${tile("Views", t.views)}${tile("Downloads", t.downloads)}${t.answers != null ? tile("Said it helped", t.helped, `of ${n(t.answers)} who answered`) : ""}${tile("Requests waiting", t.open_requests, `${n(t.requests)} in all`)}
         ${tile("Videos", t.videos, `${n(t.shelves)} shelves`)}${tile("Classes", classes.length, "active")}${tile("Teachers", t.teachers, t.pending ? `${n(t.pending)} waiting` : "")}
       </div>
 
@@ -431,10 +432,12 @@ export class Account {
 
       <section class="card admin-sec">
         <h2 class="card-title">Videos</h2>
-        <div class="table-wrap"><table class="data"><thead><tr><th>Title</th><th>Shelf / subject</th><th>Made by</th><th>Added</th><th>Views</th><th>Downloads</th></tr></thead>
-        <tbody>${d.videos.length ? d.videos.map((v) => `<tr><td><b>${esc(v.title)}</b></td><td>${esc(v.shelf)} / ${esc(v.subject)}</td>
-          <td>${esc(v.made_by || "–")}</td><td>${day(v.created_at)}</td><td>${n(v.views)}</td><td>${n(v.downloads)}</td></tr>`).join("")
-          : `<tr><td colspan="6" class="muted">No videos yet.</td></tr>`}</tbody></table></div>
+        <p class="muted">Views count each device once every 6 hours. "Did it help?" is the yes or no at the end of the quick check (nothing about who answered).</p>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Title</th><th>Shelf / subject</th><th>Grade</th><th>Made by</th><th>Added</th><th>Views</th><th>Downloads</th><th>Did it help? (yes / no)</th></tr></thead>
+        <tbody>${d.videos.length ? d.videos.map((v) => `<tr><td><b>${esc(v.title)}</b></td><td>${esc(v.shelf)} / ${esc(v.subject)}</td><td>${v.grade ? n(v.grade) : "–"}</td>
+          <td>${esc(v.made_by || "–")}</td><td>${day(v.created_at)}</td><td>${n(v.views)}</td><td>${n(v.downloads)}</td>
+          <td>${v.helped != null ? `${n(v.helped)} / ${n(v.not_helped)}` : "–"}</td></tr>`).join("")
+          : `<tr><td colspan="8" class="muted">No videos yet.</td></tr>`}</tbody></table></div>
       </section>`;
     $("adminRefresh").onclick = () => this.adminPage(root);
     if ($("testEmail")) $("testEmail").onclick = async () => {
@@ -448,7 +451,7 @@ export class Account {
 
   /** Free limits: storage, this month's downloads and the database, as bars against Supabase's free plan. */
   usageHTML(u) {
-    if (!u) return `<p class="local-note"><b>Free limits aren't watched yet.</b> Run supabase/update-8.sql: it stops uploads before the free storage is full and emails you before downloads or the database reach their limits.</p>`;
+    if (!u) return `<p class="local-note"><b>Free limits aren't watched yet.</b> Run supabase/setup.sql in the SQL Editor: it stops uploads before the free storage is full and emails you before downloads or the database reach their limits.</p>`;
     const mb = (b) => `${n(Math.round(b / 1048576))} MB`;
     const bar = (label, used, limit, note) => {
       const pct = Math.min(100, Math.round((used / limit) * 100));
@@ -461,15 +464,15 @@ export class Account {
     return `<section class="card admin-sec usage">
       <h2 class="card-title">Free limits</h2>
       ${bar("Storage", u.storage, u.storage_limit, `Videos, thumbnails and lesson files. Uploads stop 60 MB short of the limit${left != null ? `; room for about ${n(left)} more videos` : ""}.`)}
-      ${bar("Downloads this month", u.egress, u.egress_limit, `About ${n(u.views)} views and downloads since ${day(u.month_start)}, counted as if each video were watched in full (Supabase's real figure is lower). You're emailed at 60% and 85%.`)}
+      ${bar("Downloads this month", u.egress, u.egress_limit, `About ${n(u.views)} views and downloads since ${day(u.month_start)}, counted as if each video were watched in full (Supabase's real figure is lower; a device watching again within 6 hours isn't counted). You're emailed at 60% and 85%.`)}
       ${bar("Database", u.db, u.db_limit, "Shelves, videos, requests, accounts and view counts. You're emailed at 80%.")}
     </section>`;
   }
 
   /** Email alerts: on, or exactly what's missing, and what Resend answered to the last few emails. */
   emailHTML(d, mail) {
-    if (!mail) {   // update-2.sql not run yet: only the overall answer is known
-      return d.email_ready ? "" : `<p class="local-note"><b>Email alerts are off.</b> Run supabase/update-2.sql to see exactly what's missing.</p>`;
+    if (!mail) {   // an older database: only the overall answer is known
+      return d.email_ready ? "" : `<p class="local-note"><b>Email alerts are off.</b> Run supabase/setup.sql in the SQL Editor to see exactly what's missing.</p>`;
     }
     const missing = [];
     if (!mail.pg_net) missing.push("the pg_net extension (Database > Extensions > pg_net)");

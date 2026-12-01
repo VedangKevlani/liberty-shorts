@@ -6,6 +6,7 @@ import { QuickCheck, checkQuestions, checkResult } from "./check.js";
 import { ReadAlong } from "./readalong.js";
 import { checkText, cleanLine } from "./safety.js";
 import { isHandheld } from "./device.js";
+import { openWorksheet, hasWorksheet } from "./worksheet.js";
 
 /* ------------------------------------------------------------------ which class (students have no accounts)
    Nothing about the student is collected: no name, no grade. A student picks their class teacher once; this browser
@@ -29,6 +30,23 @@ const whoHTML = (p) => `<div class="who-teacher"><label class="field-label" for=
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* ------------------------------------------------------------------ views: once per device every 6 hours
+   Opening the same video again (after a refresh, or to rewatch the end) isn't a new view: the browser still has the
+   file, so it costs no download either. Counting it would inflate the admin numbers and the free-limit estimate of
+   this month's downloads (supabase/setup.sql, usage_status). Only the video ids and times are kept, in this browser. */
+const VIEWED = "ls-viewed", VIEW_AGAIN_MS = 6 * 3600 * 1000;
+function newView(videoId) {
+  let seen = {};
+  try { seen = JSON.parse(localStorage.getItem(VIEWED) || "{}"); } catch {}
+  const now = Date.now();
+  for (const [id, at] of Object.entries(seen)) if (now - at > VIEW_AGAIN_MS) delete seen[id];
+  if (seen[videoId]) return false;
+  seen[videoId] = now;
+  try { localStorage.setItem(VIEWED, JSON.stringify(seen)); } catch {}
+  return true;
+}
+/** Grades a video can be marked for (primary school). */
+export const GRADES = [1, 2, 3, 4, 5, 6];
 const mins = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 // one colour per subject heading, cycling through the design lab's pair colours
 const TINTS = ["a", "b", "c", "d", "e"];
@@ -45,7 +63,8 @@ export class Shelves {
     this.isSuper = false;    // set by main.js: the site owner may rename any shelf or subject
     $("fWho").innerHTML = whoHTML("f");
     $("whoFields").innerHTML = whoHTML("w");
-    this.check = new QuickCheck($("quickCheck"), { onWatchAgain: () => this.showVideo(), onDone: () => $("watchDlg").close() });
+    this.check = new QuickCheck($("quickCheck"), { onWatchAgain: () => this.showVideo(), onDone: () => $("watchDlg").close(),
+      onHelped: (videoId, yes) => this.store.feedback(videoId, yes) });
     // captions on by default; the transcript too, except on phones (it would push the video off a small screen)
     this.read = new ReadAlong($("watchVideo"), $("readAlong"), { captions: $("watchCaptions"), transcript: $("watchRead") },
       { captions: true, transcript: !isHandheld() });
@@ -126,8 +145,11 @@ export class Shelves {
       // requests are private to teachers now (the Requests page), so the shelf doesn't list them
       const subjects = await this.store.subjects(id), requests = [];
       // search, subject filter and sort are kept while you stay on the same shelf
-      if (!this.view || this.view.shelf !== id) this.view = { shelf: id, q: "", subject: null, sort: "new" };
+      if (!this.view || this.view.shelf !== id) this.view = { shelf: id, q: "", subject: null, sort: "new", grade: null };
       this.shelf = shelf; this.subjects = subjects; this.requests = requests;
+      // grade chips only when some video on this shelf has a grade
+      const grades = subjects.length ? await this.store.shelfGrades(id) : [];
+      if (this.view.grade && !grades.includes(this.view.grade)) this.view.grade = null;
       root.innerHTML = `
         <nav class="crumbs" aria-label="Breadcrumb"><a href="#/shelves">Shelves</a><span aria-hidden="true">/</span><span>${esc(shelf.name)}</span></nav>
         <div class="shelf-head">
@@ -157,6 +179,11 @@ export class Shelves {
           <button type="button" class="chip all" data-filter="" aria-pressed="${!this.view.subject}">All subjects</button>
           ${subjects.map((s, i) => `<button type="button" class="chip tint-${TINTS[i % TINTS.length]}" data-filter="${s.id}" aria-pressed="${this.view.subject === s.id}">${esc(s.name)}</button>`).join("")}
         </div>
+        ${grades.length ? `<div class="jump grades" role="group" aria-label="Show one grade">
+          <span class="jump-label">Grade</span>
+          <button type="button" class="chip all" data-grade="" aria-pressed="${!this.view.grade}">All grades</button>
+          ${grades.map((g) => `<button type="button" class="chip grade" data-grade="${g}" aria-pressed="${this.view.grade === g}">Grade ${g}</button>`).join("")}
+        </div>` : ""}
         <p class="shelf-status" id="shelfStatus" aria-live="polite"></p>` : ""}
         <div id="subjects"></div>
         ${this.creator ? `<button type="button" class="btn ghost add-subject" id="addSubject">
@@ -173,6 +200,11 @@ export class Shelves {
           root.querySelectorAll("[data-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
           this.renderSubjects();
         }));
+        root.querySelectorAll("[data-grade]").forEach((b) => b.addEventListener("click", () => {
+          this.view.grade = b.dataset.grade ? +b.dataset.grade : null;
+          root.querySelectorAll("[data-grade]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          this.renderSubjects();
+        }));
       }
       await this.renderSubjects();
     } catch (e) { this.showError(root, e); }
@@ -181,22 +213,24 @@ export class Shelves {
   /** The subject sections for the current search, subject filter and sort. */
   async renderSubjects() {
     const gen = (this.gen = (this.gen || 0) + 1);   // a newer search replaces an older one still loading
-    const box = $("subjects"), q = cleanQuery(this.view.q);
+    const box = $("subjects"), q = cleanQuery(this.view.q), grade = this.view.grade;
     const shown = this.subjects.map((s, i) => [s, i]).filter(([s]) => !this.view.subject || s.id === this.view.subject);
     box.innerHTML = shown.map(([s, i]) => this.subjectHTML(s, i)).join("");
     const status = $("shelfStatus");
     if (status) status.textContent = q ? `Looking for “${q}”…` : "";
     await Promise.all(shown.map(([s]) => this.loadMore(s.id, gen)));
-    if (gen !== this.gen || !q) return;
-    // while searching, a subject with no matching videos or requests is hidden
+    if (gen !== this.gen || (!q && !grade)) return;
+    // while searching or showing one grade, a subject with no matching videos or requests is hidden
     let any = false;
     for (const [s] of shown) {
       const sec = $(`sub-${s.id}`), n = +sec.querySelector(".vids").dataset.n, asked = sec.querySelector(".asked");
       sec.hidden = !n && !asked; any ||= !sec.hidden;
     }
-    if (status) status.textContent = any ? `Videos and requests that match “${q}”.` : "";
-    if (!any) box.innerHTML = `<div class="no-match"><p>No videos match “${esc(q)}” yet.</p>
-      <button type="button" class="btn primary" data-askq="${esc(q)}">Ask for a video about “${esc(q)}”</button></div>`;
+    const which = `${grade ? `Grade ${grade} ` : ""}videos${q ? ` that match “${q}”` : ""}`;
+    if (status) status.textContent = any ? `${which[0].toUpperCase()}${which.slice(1)}.` : "";
+    if (!any) box.innerHTML = q ? `<div class="no-match"><p>No ${esc(which)} yet.</p>
+      <button type="button" class="btn primary" data-askq="${esc(q)}">Ask for a video about “${esc(q)}”</button></div>`
+      : `<div class="no-match"><p>No Grade ${grade} videos ${this.view.subject ? "in this subject " : ""}yet.</p></div>`;
   }
 
   subjectHTML(s, i) {
@@ -228,11 +262,12 @@ export class Shelves {
     more.disabled = true; more.textContent = "Loading…";
     const n = +ul.dataset.n, view = this.view || {};
     try {
-      const { items, more: hasMore } = await this.store.videos(subjectId, n, { q: view.q, sort: view.sort });
+      const { items, more: hasMore } = await this.store.videos(subjectId, n, { q: view.q, sort: view.sort, grade: view.grade });
       if (gen !== this.gen) return;   // the search changed while this was loading
       for (const v of items) ul.appendChild(await this.card(v));
       ul.dataset.n = n + items.length;
-      if (!n && !items.length) ul.innerHTML = cleanQuery(view.q) ? `<li class="none">No ${esc(this.subjects.find((x) => x.id === subjectId)?.name || "")} videos match yet.</li>`
+      if (!n && !items.length) ul.innerHTML = cleanQuery(view.q) || view.grade
+        ? `<li class="none">No ${view.grade ? `Grade ${view.grade} ` : ""}${esc(this.subjects.find((x) => x.id === subjectId)?.name || "")} videos ${cleanQuery(view.q) ? "match " : ""}yet.</li>`
         : `<li class="none">No videos here yet. Ask for one!</li>`;
       more.hidden = !hasMore;
       if (n && items[0]) ul.children[n].querySelector("button").focus({ preventScroll: true });
@@ -247,17 +282,21 @@ export class Shelves {
       <span class="thumb">${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy" crossorigin="anonymous">` : ""}
         <span class="play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
         ${v.seconds ? `<span class="len">${mins(v.seconds)}</span>` : ""}${this.badgeHTML(v)}</span>
-      <span class="vid-title">${esc(v.title)}</span></button>
-      ${this.mayRemove(v) ? `<div class="vid-tools">
+      <span class="vid-title">${esc(v.title)}${v.grade ? ` <span class="vid-grade">Grade ${v.grade}</span>` : ""}</span></button>
+      ${this.mayRemove(v) || this.mayGrade(v) ? `<div class="vid-tools">
+        ${this.mayGrade(v) ? `<label class="vid-grade-pick"><span class="sr">Grade for ${esc(v.title)}</span>
+          <select aria-label="Grade for ${esc(v.title)}"><option value="">Grade…</option>${GRADES.map((g) => `<option value="${g}" ${v.grade === g ? "selected" : ""}>Grade ${g}</option>`).join("")}</select></label>` : ""}
         ${this.creator && this.onEdit && v.lesson ? `<button type="button" class="vid-edit" aria-label="Edit ${esc(v.title)} and make it again">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2zM19.7 7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.5 1.5 2.8 2.8 2-1z"/></svg>Edit</button>` : ""}
-        <button type="button" class="vid-remove" aria-label="Remove ${esc(v.title)} from the shelf">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>Remove</button></div>` : ""}`;
+        ${this.mayRemove(v) ? `<button type="button" class="vid-remove" aria-label="Remove ${esc(v.title)} from the shelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>Remove</button>` : ""}</div>` : ""}`;
     li.firstElementChild.onclick = () => this.watch(v, li);
     const rm = li.querySelector(".vid-remove");
     if (rm) rm.onclick = () => this.remove(v, li, rm);
     const ed = li.querySelector(".vid-edit");
     if (ed) ed.onclick = () => this.edit(v, ed);
+    const gr = li.querySelector(".vid-grade-pick select");
+    if (gr) gr.onchange = () => this.setGrade(v, li, gr);
     return li;
   }
 
@@ -278,6 +317,20 @@ export class Shelves {
 
   /** Only the teacher who added a video may remove it (the database checks this too). */
   mayRemove(v) { return this.store.mode === "local" || (!!this.userId && v.created_by === this.userId); }
+  /** Its grade: the teacher who added it, or the site owner (the database checks this too). */
+  mayGrade(v) { return this.mayRemove(v) || (!!this.userId && this.isSuper); }
+  async setGrade(v, li, sel) {
+    const was = v.grade ?? null, g = sel.value ? +sel.value : null;
+    sel.disabled = true;
+    try {
+      await this.store.setVideoGrade(v.id, g);
+      v.grade = g;
+      const title = li.querySelector(".vid-title");
+      title.querySelector(".vid-grade")?.remove();
+      if (g) title.insertAdjacentHTML("beforeend", ` <span class="vid-grade">Grade ${g}</span>`);
+    } catch (e) { sel.value = was ?? ""; alert(e.message || "The grade couldn't be saved. Try again."); }
+    finally { sel.disabled = false; }
+  }
   async remove(v, li, btn) {
     if (!confirm(`Remove “${v.title}” from the shelf? Nobody will be able to watch it any more. This can't be undone.`)) return;
     btn.disabled = true; btn.lastChild.textContent = "Removing…";
@@ -337,17 +390,19 @@ export class Shelves {
     this.watching = { v, li, rec: null };
     this.closeCheck();
     this.read.clear();
+    $("watchSheet").hidden = true;
     // the quick check and read-along need the video's lesson file (a video without one just plays)
     lessonOf(this.store, v).then((rec) => {
       if (!this.watching || this.watching.v !== v) return;
       this.watching.rec = rec;
       this.read.load(rec);
       if ($("quickCheck").hidden) $("watchCheck").hidden = !checkQuestions(rec).length;
+      $("watchSheet").hidden = !hasWorksheet(rec);
     });
     this.setupSave(v, src);
     this.showWatchingAs();
     d.showModal();
-    this.store.track("view", v.id, this.who());
+    if (newView(v.id)) this.store.track("view", v.id, this.who());
     vid.play().catch(() => {});
   }
 
@@ -498,6 +553,8 @@ export class Shelves {
     });
     $("watchVideo").addEventListener("ended", () => this.openCheck());
     $("watchCheck").addEventListener("click", () => this.openCheck());
+    // the worksheet opens in a new tab, ready to print (src/worksheet.js)
+    $("watchSheet").addEventListener("click", () => { const w = this.watching; if (w && w.rec) openWorksheet(w.rec, w.v); });
     // click outside a dialog's box closes it
     document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
     $("shelfView").addEventListener("click", async (e) => {
@@ -546,8 +603,10 @@ export function thumbnail(blob, at = 1.6) {
 }
 
 export class PublishPanel {
-  constructor(store) {
-    this.store = store; this.video = null; this.ctx = {};
+  /** gradeFor(topic): the grade of a PEP topic with this name, or null (public/pep.json). */
+  constructor(store, { gradeFor = () => null } = {}) {
+    this.store = store; this.video = null; this.ctx = {}; this.gradeFor = gradeFor;
+    $("pubGrade").innerHTML = `<option value="">No grade</option>${GRADES.map((g) => `<option value="${g}">Grade ${g}</option>`).join("")}`;
     $("pubShelf").onchange = () => this.fillSubjects();
     $("pubGo").onclick = () => this.publish();
   }
@@ -565,6 +624,8 @@ export class PublishPanel {
   async ready(video, lesson, record = null) {
     this.video = video; this.lesson = lesson; this.record = record;
     $("pubTitle").value = lesson.outline.title || lesson.topic;
+    // an edited video keeps its grade; otherwise a PEP topic's own grade
+    $("pubGrade").value = String(this.ctx.grade || this.gradeFor(lesson.topic) || "");
     try {
       const shelves = await this.store.shelves();
       $("pubShelf").innerHTML = shelves.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
@@ -594,7 +655,7 @@ export class PublishPanel {
       const thumb = this.video.thumb || await thumbnail(this.video.blob);
       const shelf_id = $("pubShelf").value, subject_id = $("pubSubject").value;
       await this.store.publish({ shelf_id, subject_id, title, topic: this.lesson.topic, blob: this.video.blob, thumb,
-        lesson: this.record ? { ...this.record, title } : null,
+        lesson: this.record ? { ...this.record, title } : null, grade: $("pubGrade").value ? +$("pubGrade").value : null,
         seconds: this.video.seconds, request_id: this.ctx.shelf_id === shelf_id ? this.ctx.request_id : null },
         (step) => { $("pubGo").textContent = step; });
       // an edited video replaces the old one (unless the teacher unticked it)

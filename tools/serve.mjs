@@ -1,4 +1,5 @@
-// Local static server for dist/ with the cross-origin isolation headers GitHub Pages gets from coi-serviceworker.
+// Local static server for dist/ with the cross-origin isolation headers the studio gets from coi-serviceworker on
+// GitHub Pages (here every page gets them).
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";

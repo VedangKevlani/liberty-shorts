@@ -57,7 +57,15 @@ if (existsSync("node_modules/coi-serviceworker/coi-serviceworker.js")) {
   const FETCH = 'self.addEventListener("fetch", function (event) {\n        const r = event.request;';
   const BODY = "return new Response(response.body, {";
   for (const s of ["let coepCredentialless = false;", FETCH, BODY]) if (!sw.includes(s)) throw new Error(`coi-serviceworker changed: "${s.slice(0, 40)}…" not found`);
-  writeFileSync("dist/coi-serviceworker.min.js", sw
+  // It lives in dist/studio/, so it only ever controls the studio (a service worker's reach is its own folder). The
+  // shelves never pass through it. Browsers that registered the old site-wide copy (dist/coi-serviceworker.min.js)
+  // get a stand-in there that removes itself; every page also lets such a registration go (public/index.html).
+  writeFileSync("dist/coi-serviceworker.min.js", `// Retired: the service worker now lives in studio/ only. This copy removes itself.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.registration.unregister()));
+`);
+  mkdirSync("dist/studio", { recursive: true });
+  writeFileSync("dist/studio/coi-serviceworker.min.js", sw
     .replace("let coepCredentialless = false;", "let coepCredentialless = true;   // Liberty Shorts: always (see tools/build.mjs)")
     .replace(FETCH, `${FETCH}\n        if (new URL(r.url).origin !== self.location.origin) return;   // Liberty Shorts: other sites go straight to the browser`)
     .replace(BODY, "return new Response([101, 204, 205, 304].includes(response.status) ? null : response.body, {"));
@@ -75,6 +83,9 @@ mkdirSync("dist/studio", { recursive: true });
 const page = readFileSync("dist/index.html", "utf8")
   .replace(/(src|href)="(?!https?:|#|\/|data:|\.\.?\/)([^"]+)"/g, '$1="../$2"')
   .replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">')
-  .replace("<title>Liberty Shorts</title>", "<title>Studio · Liberty Shorts</title>");
+  .replace("<title>Liberty Shorts</title>", "<title>Studio · Liberty Shorts</title>")
+  .replace("<!--COI-->", '<script src="coi-serviceworker.min.js"></script>');   // studio/'s own copy (no stamp: a new address would re-register it every build)
 writeFileSync("dist/studio/index.html", page);
+// the shelves page loads no service worker at all
+writeFileSync("dist/index.html", readFileSync("dist/index.html", "utf8").replace("<!--COI-->", ""));
 console.log(`built dist/ (and dist/studio/), version ${STAMP}`);

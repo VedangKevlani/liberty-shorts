@@ -6,7 +6,8 @@
 //   3. The lesson's own closing question. A number answer is typed and marked exactly; any other answer is shown
 //      after the child has had a think, and they say whether they got it.
 // No AI, works on phones. Results stay in this browser (the last score per video, for a badge on its card); nothing
-// is sent anywhere.
+// is sent anywhere. The last screen asks "Did this video help you?": only that yes or no is sent, with the video
+// (supabase/setup.sql, feedback), and this browser remembers the answer so it's asked once per video.
 import { workedExample, readNumber } from "./maths.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +27,16 @@ function saveResult(videoId, got, of) {
   // keep the 300 most recent
   const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 300);
   try { localStorage.setItem(RESULTS, JSON.stringify(Object.fromEntries(keep))); } catch {}
+}
+
+/** "Did this help?": this device's answer for each video (true / false), so it's asked once. */
+const HELPED = "ls-helped";
+const allHelped = () => { try { return JSON.parse(localStorage.getItem(HELPED) || "{}"); } catch { return {}; } };
+function saveHelped(videoId, yes) {
+  const all = allHelped();
+  all[videoId] = yes;
+  const keep = Object.entries(all).slice(-300);
+  try { localStorage.setItem(HELPED, JSON.stringify(Object.fromEntries(keep))); } catch {}
 }
 
 /* ------------------------------------------------------------------ the questions */
@@ -49,9 +60,10 @@ export function checkQuestions(rec) {
 
 /* ------------------------------------------------------------------ the panel */
 export class QuickCheck {
-  /** root: the element to draw in. onWatchAgain(): show the video again. onDone(): close. */
-  constructor(root, { onWatchAgain = () => {}, onDone = () => {} } = {}) {
-    Object.assign(this, { root, onWatchAgain, onDone });
+  /** root: the element to draw in. onWatchAgain(): show the video again. onDone(): close.
+   *  onHelped(videoId, yes): the answer to "Did this video help you?". */
+  constructor(root, { onWatchAgain = () => {}, onDone = () => {}, onHelped = () => {} } = {}) {
+    Object.assign(this, { root, onWatchAgain, onDone, onHelped });
     root.addEventListener("click", (e) => this.click(e));
     root.addEventListener("submit", (e) => { e.preventDefault(); this.act("check"); });
   }
@@ -166,6 +178,7 @@ export class QuickCheck {
       <p class="qc-stars" aria-hidden="true">${this.qs.map((q, k) => `<span class="${q.right ? "on" : ""}" style="--k:${k}">★</span>`).join("")}</p>
       <h3 class="qc-score">You got ${got} of ${n}</h3>
       <p class="qc-say">${say}</p>
+      ${this.helpedHTML()}
       <div class="qc-actions">
         <button type="button" class="btn ghost" data-act="watch">Watch again</button>
         <button type="button" class="btn ghost" data-act="again">Try new questions</button>
@@ -173,11 +186,31 @@ export class QuickCheck {
       </div></div>`;
   }
 
+  /** "Did this video help you?", or thanks once it's answered on this device. */
+  helpedHTML() {
+    const said = allHelped()[this.videoId];
+    if (said !== undefined) return `<p class="qc-helped done" role="status">${said ? "Thanks! You said this video helped." : "Thanks for telling us. It helps us make the videos better."}</p>`;
+    return `<div class="qc-helped" role="group" aria-labelledby="qcHelpedQ">
+      <p id="qcHelpedQ">Did this video help you?</p>
+      <button type="button" class="qc-help-btn yes" data-helped="1"><span aria-hidden="true">👍</span> Yes, it helped</button>
+      <button type="button" class="qc-help-btn no" data-helped="0"><span aria-hidden="true">👎</span> Not really</button>
+    </div>`;
+  }
+
   /* ---------------------------------------------------------------- input */
   click(e) {
     const b = e.target.closest("button");
     if (!b || !this.root.contains(b) || b.disabled) return;
     const q = this.q;
+    if (b.dataset.helped != null) {
+      const yes = b.dataset.helped === "1";
+      saveHelped(this.videoId, yes);
+      this.onHelped(this.videoId, yes);
+      b.closest(".qc-helped").outerHTML = this.helpedHTML();
+      this.root.querySelector(".qc-helped")?.setAttribute("tabindex", "-1");
+      this.root.querySelector(".qc-helped")?.focus({ preventScroll: true });
+      return;
+    }
     if (b.dataset.act) { if (b.type !== "submit") this.act(b.dataset.act); return; }
     if (b.dataset.w != null && q && !q.answered) {
       (q.pick ||= {})[b.dataset.m] = +b.dataset.w;
