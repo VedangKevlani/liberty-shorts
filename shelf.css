@@ -539,3 +539,7 @@ table.data tr.muted td { color: var(--ink-2); }
 .cov-vids { font-size: 14px; color: var(--ink-2); }
 .cov-none { margin: 10px 0 0; }
 @media (max-width: 560px) { .cov-head { grid-template-columns: auto 1fr; } .cov-head .cov-bar { grid-column: 1 / -1; } }
+
+/* ================================================================ a teacher's own videos: views and "Did this help?" */
+.vid-stats { margin: 4px 0 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.35; }
+.vid-stats .yes { color: #1F7A4D; font-weight: 700; } .vid-stats .no { color: #A84F00; font-weight: 700; }
