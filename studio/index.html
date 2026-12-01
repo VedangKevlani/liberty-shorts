@@ -27,11 +27,11 @@
 <script src="../coi-serviceworker.min.js"></script>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="../tokens.css?v=mx4s811g">
-<link rel="stylesheet" href="../lab.css?v=mx4s811g">
-<link rel="stylesheet" href="../scene.css?v=mx4s811g">
-<link rel="stylesheet" href="../app.css?v=mx4s811g">
-<link rel="stylesheet" href="../shelf.css?v=mx4s811g">
+<link rel="stylesheet" href="../tokens.css?v=mx4uj61e">
+<link rel="stylesheet" href="../lab.css?v=mx4uj61e">
+<link rel="stylesheet" href="../scene.css?v=mx4uj61e">
+<link rel="stylesheet" href="../app.css?v=mx4uj61e">
+<link rel="stylesheet" href="../shelf.css?v=mx4uj61e">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -315,11 +315,12 @@ So it costs more than a thousand dollars."></textarea>
             <select id="pubSubject" class="inp"></select>
             <label class="field-label" for="pubTitle">Title</label>
             <input id="pubTitle" class="inp" maxlength="80">
+            <label class="pub-replace" id="pubReplaceRow" hidden><input type="checkbox" id="pubReplace" checked> <span id="pubReplaceText"></span></label>
             <p class="form-err" id="pubErr" role="alert"></p>
             <button type="button" id="pubGo" class="btn primary wide">Add to shelf</button>
           </div>
           <div id="pubDone" hidden>
-            <p class="ok-line">It's on the shelf.</p>
+            <p class="ok-line" id="pubDoneText">It's on the shelf.</p>
             <a id="pubLink" class="btn ghost wide" href="#/shelf/pep">See it on the shelf</a>
           </div>
         </div>
@@ -336,8 +337,12 @@ So it costs more than a thousand dollars."></textarea>
   <!-- crossorigin: the file comes from the shelf's storage on another site; asking for it this way works on every page,
        with or without the studio's cross-origin isolation -->
   <video id="watchVideo" controls playsinline preload="metadata" crossorigin="anonymous"></video>
+  <!-- the quick check (src/check.js) takes the video's place when it ends -->
+  <div class="qc" id="quickCheck" hidden></div>
   <div class="dlg-foot"><p class="watch-as" id="watchAs"><span id="watchAsText"></span>
     <button type="button" class="link-btn" id="watchAsBtn">Not you?</button></p>
+    <button type="button" class="btn primary small" id="watchCheck" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6 12-12-1.4-1.4z"/></svg>Quick check</button>
     <a id="watchDl" class="btn ghost small" download>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6V3h2zM5 19h14v2H5z"/></svg><span id="watchDlLabel">Download</span></a></div>
 </dialog>
@@ -434,6 +439,6 @@ So it costs more than a thousand dollars."></textarea>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="../app.js?v=mx4s811g"></script>
+<script type="module" src="../app.js?v=mx4uj61e"></script>
 </body>
 </html>
