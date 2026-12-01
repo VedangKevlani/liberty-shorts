@@ -358,3 +358,7 @@ table.data tr.muted td { color: var(--ink-2); }
   background: #DCEEF9; border: 2px solid var(--primary); border-radius: 14px; }
 .update-note p { margin: 0; flex: 1 1 280px; }
 .update-note[hidden] { display: none; }
+
+/* renaming a subject: a quiet link beside its heading */
+.subject-head .rename { font-size: 14px; font-weight: 700; color: var(--ink-2); margin-right: auto; }
+.subject-head .rename:hover { color: var(--primary); }
