@@ -54,7 +54,9 @@ async function tidy() {
       body: JSON.stringify({ prefix: folder, limit: 1000, offset: 0 }) });
     for (const f of files || []) {
       const path = `${folder}/${f.name}`, age = (Date.now() - new Date(f.created_at || f.updated_at || 0)) / 36e5;
-      if (f.id && !used.has(path) && age > TIDY_AFTER_H) old.push(path);
+      // only videos and thumbnails (not the dashboard's ".emptyFolderPlaceholder" or anything else)
+      const ours = /^videos\/[a-z0-9-]+\.mp4$|^thumbs\/[a-z0-9-]+\.jpg$/.test(path);
+      if (f.id && ours && !used.has(path) && age > TIDY_AFTER_H) old.push(path);
     }
   }
   if (!old.length) { console.log("tidy-up: nothing to delete"); return; }
