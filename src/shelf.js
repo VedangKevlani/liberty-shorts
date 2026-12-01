@@ -3,6 +3,7 @@
 // Works on every device: nothing here touches the graphics chip.
 import { PAGE, fileUrl, cleanQuery, lessonOf } from "./store.js";
 import { QuickCheck, checkQuestions, checkResult } from "./check.js";
+import { ReadAlong } from "./readalong.js";
 import { checkText, cleanLine } from "./safety.js";
 import { isHandheld } from "./device.js";
 
@@ -45,6 +46,9 @@ export class Shelves {
     $("fWho").innerHTML = whoHTML("f");
     $("whoFields").innerHTML = whoHTML("w");
     this.check = new QuickCheck($("quickCheck"), { onWatchAgain: () => this.showVideo(), onDone: () => $("watchDlg").close() });
+    // captions on by default; the transcript too, except on phones (it would push the video off a small screen)
+    this.read = new ReadAlong($("watchVideo"), $("readAlong"), { captions: $("watchCaptions"), transcript: $("watchRead") },
+      { captions: true, transcript: !isHandheld() });
     this.bindDialogs();
   }
 
@@ -332,10 +336,12 @@ export class Shelves {
     vid.src = src; vid.poster = await fileUrl(this.store, v.thumb);
     this.watching = { v, li, rec: null };
     this.closeCheck();
-    // the quick check needs the video's lesson file (videos added before it existed have none)
+    this.read.clear();
+    // the quick check and read-along need the video's lesson file (a video without one just plays)
     lessonOf(this.store, v).then((rec) => {
       if (!this.watching || this.watching.v !== v) return;
       this.watching.rec = rec;
+      this.read.load(rec);
       if ($("quickCheck").hidden) $("watchCheck").hidden = !checkQuestions(rec).length;
     });
     this.setupSave(v, src);
@@ -354,9 +360,11 @@ export class Shelves {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     if (vid.webkitDisplayingFullscreen) try { vid.webkitExitFullscreen(); } catch {}   // iPhone's own video player
     vid.hidden = true; $("quickCheck").hidden = false; $("watchCheck").hidden = true;
+    this.read.pause(true);
   }
   closeCheck() {
     $("quickCheck").hidden = true; $("quickCheck").innerHTML = ""; $("watchVideo").hidden = false; $("watchCheck").hidden = true;
+    if (this.read) this.read.pause(false);
   }
   /** "Watch again": back to the video, from the start. */
   showVideo() {
@@ -486,7 +494,7 @@ export class Shelves {
       // a quick check just done: its score shows on the card
       const w = this.watching;
       if (w && w.li) { const thumb = w.li.querySelector(".thumb"); thumb.querySelector(".qc-badge")?.remove(); thumb.insertAdjacentHTML("beforeend", this.badgeHTML(w.v)); }
-      this.watching = null; this.closeCheck();
+      this.watching = null; this.closeCheck(); this.read.clear();
     });
     $("watchVideo").addEventListener("ended", () => this.openCheck());
     $("watchCheck").addEventListener("click", () => this.openCheck());

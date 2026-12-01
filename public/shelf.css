@@ -466,3 +466,30 @@ table.data tr.muted td { color: var(--ink-2); }
 .usage-row.mid .usage-bar span { background: #E2A23B; }
 .usage-row.high .usage-bar span { background: #A3261B; }
 .usage-row .muted { margin: 0; font-size: 14px; }
+
+/* ================================================================ read along: captions and transcript (src/readalong.js) */
+.dlg.watch { overflow-y: auto; }
+.watch-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+.dlg.watch .watch-stage video { margin-top: 0; }
+.watch-stage .qc { margin-top: 0; }
+#watchVideo::cue { font-family: var(--font-text), system-ui, sans-serif; background: rgba(17, 20, 23, .82); color: #fff; line-height: 1.35; }
+
+.ra { position: relative; overflow-y: auto; max-height: 34vh; padding: 2px 14px 14px; overscroll-behavior: contain; }
+.ra-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 0 6px; background: var(--page); font-weight: 800; font-size: 15px;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.ra-title span { font-weight: 400; font-size: 13px; letter-spacing: 0; text-transform: none; }
+.ra-ch { margin: 10px 0 4px; font-family: var(--font-display); font-weight: 800; font-size: 16px; color: var(--t); }
+.ra-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+.ra-s { display: block; width: 100%; text-align: left; border: 0; border-left: 4px solid transparent; border-radius: 8px; background: none;
+  padding: 6px 10px; font: inherit; font-size: 17px; line-height: 1.4; color: var(--ink); cursor: pointer; transition: background-color .2s, color .2s; }
+.ra-s:hover { background: var(--ground-2); }
+.ra-s.said { color: var(--ink-2); }
+.ra-s.now { background: var(--tf); border-left-color: var(--t); color: var(--ink); font-weight: 700; }
+.btn.toggle[aria-pressed="true"] { background: #DCEEF9; box-shadow: inset 0 0 0 2px var(--primary); }
+
+@media (min-width: 860px) {
+  /* beside the video, exactly as tall as it (contain: size stops the list from stretching the row) */
+  .watch-stage.with-ra { grid-template-columns: minmax(0, 2.3fr) minmax(250px, 1fr); }
+  .watch-stage.with-ra .ra { contain: size; max-height: none; padding: 0 16px 14px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ra-s { transition: none; } }

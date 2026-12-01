@@ -123,10 +123,15 @@ form it was made from. It holds only the lesson's own words, never anything abou
   the app (with the worked steps if the answer isn't right), otherwise put the lesson's steps in order; and the
   lesson's own closing question. No AI runs, so it works on phones. The score is kept only in that browser, as a
   "★ 2/3" badge on the video's card; nothing is sent anywhere.
+- **Read along.** The shelf player shows captions, and beside the video (under it on phones) the whole transcript by
+  chapter, with the sentence being spoken lit up. Tapping a sentence plays from there. "Captions" and "Read along"
+  buttons switch each off or on, remembered in that browser. Captions start on; the transcript starts on except on
+  phones.
 - **Edit.** In the studio, the teacher who made a video sees "Edit" under it. It puts the lesson back in the form to
   fix and make again; when the new video is added to the shelf, the old one is taken off (unless unticked).
 
-Videos added before update 7 have no lesson file: they play as before, without a quick check or Edit. Until update 7
+Videos added before update 7 got their lesson files afterwards (rebuilt from the lesson kits, with every sentence timed
+from the video's own audio), so every video has the same quick check, read-along and Edit. Until update 7
 is run, videos are still added to shelves, just without the file.
 
 **Staying free (once, after update-7.sql).** Run `supabase/update-8.sql`. Everything here runs on free plans, and
