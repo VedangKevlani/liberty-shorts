@@ -86,6 +86,8 @@ const page = readFileSync("dist/index.html", "utf8")
   .replace("<title>Liberty Shorts</title>", "<title>Studio · Liberty Shorts</title>")
   .replace("<!--COI-->", '<script src="coi-serviceworker.min.js"></script>');   // studio/'s own copy (no stamp: a new address would re-register it every build)
 writeFileSync("dist/studio/index.html", page);
+// the studio's workers: copies inside studio/, so its service worker serves them (src/paths.js, workerUrl)
+for (const f of ["voice.worker.js", "llm.worker.js"]) copyFileSync(`dist/${f}`, `dist/studio/${f}`);
 // the shelves page loads no service worker at all
 writeFileSync("dist/index.html", readFileSync("dist/index.html", "utf8").replace("<!--COI-->", ""));
 console.log(`built dist/ (and dist/studio/), version ${STAMP}`);

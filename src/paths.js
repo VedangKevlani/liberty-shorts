@@ -10,3 +10,8 @@ export const asset = (path) => { const u = new URL(path, import.meta.url); u.sea
 
 /** True on the studio page (…/studio or …/studio/): the only page that makes videos. */
 export const STUDIO = /\/studio\/?(index\.html)?$/.test(location.pathname);
+
+/** A worker script (voice, lesson writer). On the studio page, its copy in studio/ (tools/build.mjs): the studio is
+ *  cross-origin isolated by a service worker that covers only the studio folder, and Chrome won't start a worker from
+ *  an isolated page unless the worker's own file is served through it too. */
+export const workerUrl = (name) => asset(STUDIO ? `studio/${name}` : name);

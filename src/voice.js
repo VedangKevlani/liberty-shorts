@@ -1,12 +1,12 @@
 // Client for the Kokoro worker: one sentence at a time, in order.
-import { asset } from "./paths.js";
+import { workerUrl } from "./paths.js";
 export const VOICES = {
   af_heart: "Heart (US)", am_michael: "Michael (US)", bf_emma: "Emma (UK)", bm_george: "George (UK)",
 };
 
 export class Voice {
   constructor() {
-    this.worker = new Worker(asset("voice.worker.js"), { type: "module" });
+    this.worker = new Worker(workerUrl("voice.worker.js"), { type: "module" });
     this.n = 0;
     this.wait = new Map();
     this.queue = Promise.resolve();
@@ -17,10 +17,19 @@ export class Voice {
       this.wait.delete(e.data.id);
       e.data.type === "error" ? w.reject(new Error(e.data.error)) : w.resolve(e.data);
     };
+    // a worker that can't start (blocked, or its file missing) never answers: fail what's waiting, so the page says
+    // so instead of "Getting ready…" forever
+    this.worker.onerror = (e) => {
+      e.preventDefault?.();
+      const err = new Error(`the voice worker didn't start${e.message ? `: ${e.message}` : ""}`);
+      this.wait.forEach((w) => w.reject(err)); this.wait.clear();
+      this.broken = err;
+    };
   }
 
   _call(msg, progress) {
     const id = ++this.n;
+    if (this.broken) return Promise.reject(this.broken);
     return new Promise((resolve, reject) => {
       this.wait.set(id, { resolve, reject, progress });
       this.worker.postMessage({ ...msg, id });
