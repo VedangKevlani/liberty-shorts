@@ -19,6 +19,7 @@ import { openStore } from "./store.js";
 import { Shelves, PublishPanel } from "./shelf.js";
 import { Account } from "./account.js";
 import { Coverage } from "./coverage.js";
+import { UploadDialog } from "./upload.js";
 import { lessonRecord } from "./lessonfile.js";
 
 // the design lab's blocks win; app-side blocks fill only the ids it hasn't built yet
@@ -603,6 +604,9 @@ async function boot() {
   };
   publish = new PublishPanel(store, { gradeFor });
   coverage = new Coverage(store, { pep, studio: STUDIO, handheld, canMake: () => maker() && able.ok, onMake: makeThis });
+  // "Upload a video instead": an MP4 the teacher already has, for the request or PEP topic in hand (if any)
+  const upload = new UploadDialog(store, { gradeFor });
+  $("upOpen").onclick = () => upload.open(forShelf ? { ...forShelf, topic: $("topic").value.trim() || forShelf.topic } : { topic: $("topic").value.trim() });
   window.__app.publish = publish;
   showNav();
   const pending = sessionStorage.getItem("ls-make-request");

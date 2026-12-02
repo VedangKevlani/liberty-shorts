@@ -94,6 +94,11 @@ approves or declines it on the admin page. Approved teachers get:
   when its topic or title shares most of its words with the PEP topic, in the same subject.
 - **How their videos are doing:** under each of their own videos on the shelf (every video, for the site owner),
   a line only they see: its views, and how many students said it helped or not at the end of the quick check.
+- **Upload a video:** "Upload a video instead" in the studio puts an MP4 you already have (up to 50 MB and 10
+  minutes) on a shelf, with a title, subject and grade. It goes through the same checks as a made video (free storage,
+  the shrink job, Remove, the backup), and fulfils the request or PEP topic you had open. The teacher ticks a box to
+  confirm it suits ages 8 to 12 and may be shared, since only its title and topic go through the safety rules. It has
+  no lesson file, so no quick check, read-along, worksheet or Edit.
 - **Edit:** in the studio, the teacher who made a video sees "Edit" under it. It puts the lesson back in the form to
   fix and make again; when the new video is added, the old one is taken off (unless unticked).
 - **Renaming:** "Edit shelf" (on a shelf's page) and "Rename" (beside a subject), for the site owner and the teacher
