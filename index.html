@@ -32,11 +32,11 @@
 
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0A6AA6">
-<link rel="stylesheet" href="tokens.css?v=mx5j1db6">
-<link rel="stylesheet" href="lab.css?v=mx5j1db6">
-<link rel="stylesheet" href="scene.css?v=mx5j1db6">
-<link rel="stylesheet" href="app.css?v=mx5j1db6">
-<link rel="stylesheet" href="shelf.css?v=mx5j1db6">
+<link rel="stylesheet" href="tokens.css?v=mx5jbf12">
+<link rel="stylesheet" href="lab.css?v=mx5jbf12">
+<link rel="stylesheet" href="scene.css?v=mx5jbf12">
+<link rel="stylesheet" href="app.css?v=mx5jbf12">
+<link rel="stylesheet" href="shelf.css?v=mx5jbf12">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -83,6 +83,8 @@
   <section class="composer studio" id="composer" aria-labelledby="ask-title">
     <div class="studio-head">
       <h1 id="ask-title" class="studio-title">Make a video</h1>
+      <button type="button" class="btn ghost small up-open" id="upOpen" title="Put an MP4 you already have on a shelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-10.2l3.6 3.6 1.4-1.4-6-6-6 6 1.4 1.4 3.6-3.6V21h2zM5 5h14V3H5v2z"/></svg>Upload a video instead</button>
       <p class="for-request" id="forRequest" hidden></p>
     </div>
 
@@ -385,6 +387,33 @@ So it costs more than a thousand dollars."></textarea>
     <div class="dlg-actions"><button type="button" class="btn primary" data-close>Done</button></div></div>
 </dialog>
 
+<!-- "Upload a video instead" in the studio (src/upload.js) -->
+<dialog class="dlg" id="upDlg" aria-labelledby="upTitleH">
+  <div class="dlg-head"><h2 id="upTitleH">Upload a video to a shelf</h2>
+    <button type="button" class="ic-close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <form id="upForm" novalidate autocomplete="off">
+    <label class="field-label" for="upFile">Video file</label>
+    <input id="upFile" class="inp" type="file" accept="video/mp4,.mp4">
+    <p class="dl-note" id="upFileNote" aria-live="polite"></p>
+    <label class="field-label" for="upTitle">Title</label>
+    <input id="upTitle" class="inp" maxlength="80">
+    <label class="field-label" for="upTopic">What it teaches <span class="opt">(optional: uses the title if empty)</span></label>
+    <input id="upTopic" class="inp" maxlength="120" placeholder="For example: Adding and subtracting fractions">
+    <div class="up-two">
+      <div><label class="field-label" for="upShelf">Shelf</label><select id="upShelf" class="inp"></select></div>
+      <div><label class="field-label" for="upSubject">Subject</label><select id="upSubject" class="inp"></select></div>
+    </div>
+    <label class="field-label" for="upGrade">Grade</label>
+    <select id="upGrade" class="inp"></select>
+    <label class="pub-replace"><input type="checkbox" id="upOk"> <span>I've watched it: it suits ages 8 to 12, and I'm allowed to share it.</span></label>
+    <p class="dl-note">Uploaded videos play and download like any other, and are made smaller within half an hour. They have no quick check, read-along or worksheet: those come from videos made in the studio.</p>
+    <p class="form-err" id="upErr" role="alert"></p>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary" id="upGo">Add to shelf</button></div>
+  </form>
+  <div id="upDone" hidden><p class="ok-line" role="status">It's on the shelf.</p>
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Done</button><a id="upLink" class="btn primary" href="#/shelf/pep">See it on the shelf</a></div></div>
+</dialog>
+
 <dialog class="dlg" id="whoDlg" aria-labelledby="whoTitle">
   <div class="dlg-head"><h2 id="whoTitle">Which class are you in?</h2></div>
   <form id="whoForm" novalidate autocomplete="off">
@@ -462,6 +491,6 @@ So it costs more than a thousand dollars."></textarea>
   </details>
   <details id="logBox"><summary>Technical log</summary><pre id="log"></pre></details>
 </footer>
-<script type="module" src="app.js?v=mx5j1db6"></script>
+<script type="module" src="app.js?v=mx5jbf12"></script>
 </body>
 </html>

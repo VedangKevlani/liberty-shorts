@@ -543,3 +543,11 @@ table.data tr.muted td { color: var(--ink-2); }
 /* ================================================================ a teacher's own videos: views and "Did this help?" */
 .vid-stats { margin: 4px 0 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.35; }
 .vid-stats .yes { color: #1F7A4D; font-weight: 700; } .vid-stats .no { color: #A84F00; font-weight: 700; }
+
+/* ================================================================ "Upload a video instead" (src/upload.js) */
+.studio-head .up-open { margin-left: auto; align-self: center; }
+.up-open svg { width: 18px; height: 18px; fill: currentColor; }
+.up-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#upDone { padding: 4px 22px 22px; }
+#upFile { padding: 8px; }
+@media (max-width: 560px) { .up-two { grid-template-columns: 1fr; } }
